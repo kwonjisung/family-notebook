@@ -12,9 +12,11 @@ import { TripDetail, TripList } from './pages/Trips'
 import { PhotobookList, PhotobookView } from './pages/Photobooks'
 import PhotoLibrary from './pages/PhotoLibrary'
 import Settings from './pages/Settings'
+import CalendarPage from './pages/Calendar'
 
 const NAV = [
   { to: '/', label: '홈', icon: '🏠' },
+  { to: '/calendar', label: '일정', icon: '📅' },
   { to: '/people', label: '가족', icon: '👨‍👩‍👧' },
   { to: '/journal', label: '기록', icon: '📝' },
   { to: '/trips', label: '여행', icon: '✈️' },
@@ -43,6 +45,7 @@ function Shell() {
       <main>
         <Routes>
           <Route path="/" element={<Home />} />
+          <Route path="/calendar" element={<CalendarPage />} />
           <Route path="/people" element={<People />} />
           <Route path="/journal" element={<Journal />} />
           <Route path="/trips" element={<TripList />} />

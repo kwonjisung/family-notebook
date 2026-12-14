@@ -6,6 +6,7 @@
 ## 기능
 
 - **가족 그룹**: 구글 계정으로 로그인, 초대 코드로 가족끼리 같은 수첩을 공유
+- **가족 일정**: 월 달력, 행사·병원·학교 일정, 참석자·장소·메모, 생일·기념일·여행도 함께 표시
 - **구성원**: 생일(음력 표시), 나이, 혈액형, 연락처, 건강 메모(알레르기·복용약), 기념일
 - **홈**: 60일 안에 다가오는 생일·기념일 D-day, 다음 여행, 최근 기록
 - **기록**: 날짜별 타임라인, 태그, 함께한 사람, 사진 연결, 검색
@@ -34,6 +35,10 @@ Picker가 주는 이미지 주소는 60분 뒤 만료되고 나중에 id로 다�
 3. **Authentication → Providers → Google** 켜기 (아래 2번에서 만든 Client ID / Secret 입력)
 4. **Authentication → URL Configuration**에 사이트 주소 추가 (예: `http://localhost:5173`, 배포 주소)
 5. **Project Settings → API**에서 URL과 anon key 복사
+
+### 1-1. 일정 기능 추가 (기존 설치)
+
+처음 설치할 때 `schema.sql`을 이미 실행했다면, `supabase/migrations/002_events.sql`만 SQL Editor에서 한 번 더 실행하세요.
 
 ### 2. Google Cloud
 

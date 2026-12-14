@@ -1,38 +1,47 @@
+import { useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import { useFamily, useRows } from '../lib/app'
-import { fmt, nextOccurrence } from '../lib/dates'
-import type { Anniversary, Entry, Person, Trip } from '../lib/types'
+import { fmt, today } from '../lib/dates'
+import type { Entry, Trip } from '../lib/types'
 import { PhotoStrip } from '../components/Photos'
+import { ItemList, useCalendarItems } from './Calendar'
 
 export default function Home() {
   const family = useFamily()
-  const people = useRows<Person>('people').rows
-  const annivs = useRows<Anniversary>('anniversaries').rows
+  const { itemsBetween, people } = useCalendarItems()
   const entries = useRows<Entry>('entries', { order: 'date' }).rows.slice(0, 5)
   const trips = useRows<Trip>('trips', { order: 'start_date' }).rows
+  const names = useMemo(() => new Map(people.map((p) => [p.id, p.name])), [people])
 
-  const upcoming = [
-    ...people.filter((p) => p.birthday).map((p) => ({
-      key: 'p' + p.id, title: `${p.name} 생일${p.birthday_lunar ? ' (음력)' : ''}`, ...nextOccurrence(p.birthday!),
-    })),
-    ...annivs.map((a) => ({ key: 'a' + a.id, title: a.title, ...nextOccurrence(a.date, a.yearly) })),
-  ].filter((u) => u.days >= 0 && u.days <= 60).sort((a, b) => a.days - b.days)
+  const t = today()
+  const to = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10)
+  // 여러 날짜에 걸친 일정은 첫날만 표시
+  const upcoming = itemsBetween(t, to).filter((i, idx, arr) => arr.findIndex((x) => x.title === i.title && x.icon === i.icon) === idx)
+  const days = (d: string) => Math.round((new Date(d + 'T00:00:00').getTime() - new Date(t + 'T00:00:00').getTime()) / 86400000)
 
-  const nextTrip = trips.filter((t) => t.end_date && t.end_date >= new Date().toISOString().slice(0, 10))
+  const nextTrip = trips.filter((x) => x.end_date && x.end_date >= t)
     .sort((a, b) => (a.start_date ?? '').localeCompare(b.start_date ?? ''))[0]
 
   return (
     <div>
       <h1>{family.name}</h1>
       <section className="card">
-        <h2>다가오는 날 (60일)</h2>
+        <div className="page-header"><h2>다가오는 30일</h2><Link to="/calendar">달력 →</Link></div>
         {upcoming.length ? (
           <ul className="list">
-            {upcoming.map((u) => (
-              <li key={u.key}><span>{u.title}</span><span className="badge">{u.days === 0 ? '오늘' : `D-${u.days}`}</span></li>
+            {upcoming.slice(0, 8).map((u) => (
+              <li key={u.key}>
+                <span>{u.icon} {u.title}{u.event?.time && <span className="hint"> · {u.event.time}</span>}</span>
+                <span className="badge">{days(u.date) === 0 ? '오늘' : `D-${days(u.date)}`}</span>
+              </li>
             ))}
           </ul>
-        ) : <p className="hint">60일 안에 생일이나 기념일이 없습니다. <Link to="/people">구성원</Link>에서 생일을 입력해보세요.</p>}
+        ) : <p className="hint">30일 안에 일정이 없습니다. <Link to="/calendar">일정</Link>에서 가족 행사를 추가해보세요.</p>}
+      </section>
+
+      <section className="card">
+        <h2>오늘</h2>
+        <ItemList items={itemsBetween(t, t)} names={names} empty="오늘은 일정이 없습니다." />
       </section>
 
       {nextTrip && (

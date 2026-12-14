@@ -37,3 +37,10 @@ export type Photobook = {
 export type PhotobookPage = {
   id: string; family_id: string; photobook_id: string; position: number; photo_id: string; caption: string | null
 }
+
+export type EventKind = 'event' | 'plan' | 'hospital' | 'school' | 'etc'
+export type FamilyEvent = {
+  id: string; family_id: string; title: string; kind: EventKind
+  start_date: string; end_date: string | null; time: string | null; location: string | null
+  person_ids: string[]; notes: string | null
+}
