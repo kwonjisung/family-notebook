@@ -19,22 +19,36 @@ export default function FamilySetup({ onDone }: { onDone?: () => void }) {
   const [name, setName] = useState('')
   const [code, setCode] = useState(savedCode)
   const [err, setErr] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  /** 버튼을 눌렀을 때 진행 상태와 오류를 항상 화면에 보여줍니다 */
+  const run = async (fn: () => Promise<void>) => {
+    setBusy(true); setErr('')
+    try { await fn() } catch (e) { setErr(`오류: ${(e as Error).message}`) } finally { setBusy(false) }
+  }
 
   const done = async (id: string) => {
+    const check = await supabase.from('families').select('id').eq('id', id).maybeSingle()
+    if (check.error || !check.data) throw new Error(`가족은 만들어졌지만 불러오지 못했습니다: ${check.error?.message ?? '권한 설정을 확인해주세요'}`)
     localStorage.removeItem(INVITE_KEY)
     selectFamily(id); await reload(); onDone?.()
   }
 
-  const create = async () => {
-    const { data, error } = await supabase.rpc('create_family', { family_name: name, my_name: myName })
-    if (error) return setErr(error.message)
-    done(data as string)
-  }
-  const join = async () => {
-    const { data, error } = await supabase.rpc('join_family', { code, my_name: myName })
-    if (error) return setErr(error.message.includes('invalid') ? '초대 코드가 맞지 않습니다' : error.message)
-    done(data as string)
-  }
+  const explain = (msg: string) =>
+    msg.includes('Could not find the function') || msg.includes('does not exist')
+      ? `DB 설정이 아직 안 된 것 같습니다. Supabase SQL Editor에서 schema.sql을 실행했는지 확인해주세요. (${msg})`
+      : msg.includes('JWT') || msg.includes('not signed in') ? `로그인이 만료됐습니다. 로그아웃 후 다시 로그인해주세요. (${msg})` : msg
+
+  const create = () => run(async () => {
+    const { data, error } = await supabase.rpc('create_family', { family_name: name.trim(), my_name: myName.trim() })
+    if (error) throw new Error(explain(error.message))
+    await done(data as string)
+  })
+  const join = () => run(async () => {
+    const { data, error } = await supabase.rpc('join_family', { code, my_name: myName.trim() })
+    if (error) throw new Error(error.message.includes('invalid') ? '초대 코드가 맞지 않습니다' : explain(error.message))
+    await done(data as string)
+  })
 
   if (mode === 'choose') {
     return (
@@ -61,16 +75,18 @@ export default function FamilySetup({ onDone }: { onDone?: () => void }) {
         {mode === 'create' ? (
           <>
             <Field label="가족 이름"><input value={name} onChange={(e) => setName(e.target.value)} placeholder="예: 권씨네" /></Field>
-            <button disabled={!name || !myName} onClick={create}>만들기</button>
+            <button disabled={busy} onClick={() => (!name.trim() || !myName.trim() ? setErr('내 이름과 가족 이름을 모두 입력해주세요') : create())}>{busy ? '만드는 중…' : '만들기'}</button>
             <p className="hint">만든 뒤 설정 탭에서 초대 링크를 가족에게 보낼 수 있어요.</p>
           </>
         ) : (
           <>
             <Field label="초대 코드"><input value={code} onChange={(e) => setCode(e.target.value)} placeholder="8자리 코드" /></Field>
-            <button disabled={!code || !myName} onClick={join}>참여하기</button>
+            <button disabled={busy} onClick={() => (!code.trim() || !myName.trim() ? setErr('내 이름과 초대 코드를 모두 입력해주세요') : join())}>{busy ? '참여하는 중…' : '참여하기'}</button>
           </>
         )}
         {err && <p className="error">{err}</p>}
+        <hr />
+        <p className="hint">{session?.user.email} 로 로그인됨 · <button className="ghost" onClick={() => supabase.auth.signOut()}>로그아웃</button></p>
       </div>
     </div>
   )

@@ -1,13 +1,11 @@
 -- 가족수첩 DB 스키마 (Supabase SQL Editor에서 한 번 실행)
 -- 모든 데이터는 "가족(family)" 단위로 묶이고, 가족 멤버만 읽고 쓸 수 있습니다.
 
-create extension if not exists pgcrypto;
-
 -- ── 가족 그룹과 멤버십 ──────────────────────────────
 create table public.families (
   id uuid primary key default gen_random_uuid(),
   name text not null,
-  invite_code text not null unique default upper(substr(encode(gen_random_bytes(6), 'hex'), 1, 8)),
+  invite_code text not null unique default upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 8)),
   created_by uuid not null references auth.users(id),
   created_at timestamptz not null default now()
 );
