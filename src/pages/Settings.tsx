@@ -11,7 +11,7 @@ export default function Settings() {
   if (adding) return <FamilySetup onDone={() => setAdding(false)} />
 
   const share = async () => {
-    const text = `가족수첩 "${family.name}"에 초대합니다. 앱에서 Google 로그인 후 초대 코드 ${family.invite_code} 를 입력하세요.\n${window.location.origin}`
+    const text = `가족수첩 "${family.name}"에 초대합니다. 아래 링크로 들어와 Google 로그인하면 바로 참여할 수 있어요. (초대 코드: ${family.invite_code})\n${window.location.origin}/?invite=${family.invite_code}`
     if (navigator.share) await navigator.share({ text }).catch(() => {})
     else { await navigator.clipboard.writeText(text); alert('초대 문구를 복사했습니다') }
   }
