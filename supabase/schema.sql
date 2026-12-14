@@ -222,3 +222,10 @@ alter table public.events enable row level security;
 drop policy if exists "family access" on public.events;
 create policy "family access" on public.events for all
   using (public.is_family_member(family_id)) with check (public.is_family_member(family_id));
+
+-- ── 로그인 사용자에게 표 접근 권한 (행 단위 제한은 위 RLS가 담당) ──
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on all tables in schema public to authenticated;
+grant execute on function public.is_family_member(uuid), public.create_family(text, text), public.join_family(text, text) to authenticated;
+alter default privileges in schema public grant select, insert, update, delete on tables to authenticated;
+
