@@ -112,9 +112,15 @@ export default function CalendarPage() {
     if (isTrip) {
       const row = clean({ title: rest.title, destination: rest.location, start_date: rest.start_date, end_date: rest.end_date ?? rest.start_date,
         notes: rest.notes, person_ids: rest.person_ids, family_id: family.id })
-      const res = sameTable
-        ? await supabase.from('trips').update(row).eq('id', id).select('id').single()
-        : await supabase.from('trips').insert(row).select('id').single()
+      const write = (r: typeof row) => sameTable
+        ? supabase.from('trips').update(r).eq('id', id).select('id').single()
+        : supabase.from('trips').insert(r).select('id').single()
+      let res = await write(row)
+      // DB에 '함께 가는 사람' 칸이 아직 없으면(004 SQL 미실행) 그 칸만 빼고 저장
+      if (res.error?.message.includes('person_ids')) {
+        const { person_ids: _omit, ...rest2 } = row; void _omit
+        res = await write(rest2 as typeof row)
+      }
       if (res.error) return alert(res.error.message)
       newId = res.data.id
     } else {
