@@ -184,7 +184,13 @@ export default function CalendarPage() {
           <Field label="종류">
             <div className="chips">
               {(Object.keys(KIND_LABEL) as DraftKind[]).map((k) => (
-                <button type="button" key={k} className={`chip ${edit.kind === k ? 'on' : ''}`} onClick={() => setEdit({ ...edit, kind: k })}>
+                <button type="button" key={k} className={`chip ${edit.kind === k ? 'on' : ''}`} onClick={() => {
+                  if (k === 'trip' && !edit.end_date) {
+                    const next = new Date(edit.start_date + 'T00:00:00'); next.setDate(next.getDate() + 1)
+                    return setEdit({ ...edit, kind: k, end_date: ymd(next) })
+                  }
+                  setEdit({ ...edit, kind: k })
+                }}>
                   {KIND_LABEL[k].icon} {KIND_LABEL[k].label}
                 </button>
               ))}
@@ -192,9 +198,28 @@ export default function CalendarPage() {
           </Field>
           <Field label="제목"><input value={edit.title} onChange={(e) => setEdit({ ...edit, title: e.target.value })}
             placeholder={edit.kind === 'trip' ? '2027 제주 가족여행' : '할머니 칠순 잔치, 아이 예방접종…'} /></Field>
+          <label className="check">
+            <input type="checkbox" checked={!edit.end_date || edit.end_date <= edit.start_date}
+              onChange={(e) => {
+                if (e.target.checked) return setEdit({ ...edit, end_date: null })
+                const next = new Date(edit.start_date + 'T00:00:00'); next.setDate(next.getDate() + 1)
+                setEdit({ ...edit, end_date: ymd(next) })
+              }} />
+            {edit.kind === 'trip' ? '당일치기' : '당일 일정'}
+          </label>
           <div className="row">
-            <Field label={edit.kind === 'trip' ? '출발' : '날짜'}><input type="date" value={edit.start_date} onChange={(e) => setEdit({ ...edit, start_date: e.target.value })} /></Field>
-            <Field label={edit.kind === 'trip' ? '돌아오는 날' : '끝나는 날 (선택)'}><input type="date" value={edit.end_date ?? ''} onChange={(e) => setEdit({ ...edit, end_date: e.target.value || null })} /></Field>
+            <Field label={edit.kind === 'trip' ? '출발' : (!edit.end_date || edit.end_date <= edit.start_date ? '날짜' : '시작일')}>
+              <input type="date" value={edit.start_date} onChange={(e) => setEdit({
+                ...edit, start_date: e.target.value,
+                // 시작일을 종료일 뒤로 옮기면 종료일도 같이 맞춤
+                end_date: edit.end_date && e.target.value > edit.end_date ? e.target.value : edit.end_date,
+              })} />
+            </Field>
+            {edit.end_date && edit.end_date > edit.start_date && (
+              <Field label={edit.kind === 'trip' ? '돌아오는 날' : '종료일'}>
+                <input type="date" min={edit.start_date} value={edit.end_date} onChange={(e) => setEdit({ ...edit, end_date: e.target.value || null })} />
+              </Field>
+            )}
           </div>
           <div className="row">
             {edit.kind !== 'trip' && <Field label="시간"><input type="time" value={edit.time ?? ''} onChange={(e) => setEdit({ ...edit, time: e.target.value || null })} /></Field>}
