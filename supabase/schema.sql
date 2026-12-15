@@ -125,6 +125,7 @@ create table public.trips (
   end_date date,
   notes text,
   album_link_id uuid references public.album_links(id) on delete set null,
+  person_ids uuid[] not null default '{}',
   created_at timestamptz not null default now()
 );
 

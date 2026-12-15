@@ -23,6 +23,7 @@ export type Entry = {
 export type Trip = {
   id: string; family_id: string; title: string; destination: string | null
   start_date: string | null; end_date: string | null; notes: string | null; album_link_id: string | null
+  person_ids?: string[]
 }
 export type TripItemKind = 'schedule' | 'stay' | 'transport' | 'checklist' | 'expense'
 export type TripItem = {

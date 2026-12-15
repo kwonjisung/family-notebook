@@ -100,7 +100,7 @@ export function TripDetail() {
 
   return (
     <div>
-      <Link to="/trips">← 여행 목록</Link>
+      <Link to="/calendar">← 일정</Link> · <Link to="/trips">여행 목록</Link>
       <PageHeader title={trip.title} action={<button className="secondary" onClick={() => setEditTrip({ ...blankTrip, ...trip } as typeof blankTrip)}>수정</button>} />
       <p className="hint">{trip.destination} · {fmt(trip.start_date)} ~ {fmt(trip.end_date)}</p>
       {trip.notes && <p className="body">{trip.notes}</p>}

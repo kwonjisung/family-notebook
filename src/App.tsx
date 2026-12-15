@@ -19,7 +19,6 @@ const NAV = [
   { to: '/calendar', label: '일정', icon: '📅' },
   { to: '/people', label: '가족', icon: '👨‍👩‍👧' },
   { to: '/journal', label: '기록', icon: '📝' },
-  { to: '/trips', label: '여행', icon: '✈️' },
   { to: '/photobooks', label: '포토북', icon: '📖' },
   { to: '/photos', label: '사진', icon: '📷' },
   { to: '/settings', label: '설정', icon: '⚙️' },

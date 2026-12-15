@@ -1,12 +1,14 @@
 import { useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useFamily, useRows } from '../lib/app'
 import { fmt, today } from '../lib/dates'
-import type { Anniversary, EventKind, FamilyEvent, Person, Trip } from '../lib/types'
+import type { Anniversary, EventKind, FamilyEvent, Person, Trip, TripItem } from '../lib/types'
 import { Field, Modal, PageHeader, clean } from '../components/ui'
 
-export const KIND_LABEL: Record<EventKind, { label: string; icon: string }> = {
+export type DraftKind = EventKind | 'trip'
+export const KIND_LABEL: Record<DraftKind, { label: string; icon: string }> = {
+  trip: { label: '여행', icon: '✈️' },
   event: { label: '행사', icon: '🎉' },
   plan: { label: '일정', icon: '📌' },
   hospital: { label: '병원', icon: '🏥' },
@@ -15,7 +17,12 @@ export const KIND_LABEL: Record<EventKind, { label: string; icon: string }> = {
 }
 
 /** 달력에 그릴 항목: 직접 넣은 일정 + 생일 + 기념일 + 여행 */
-export type CalItem = { key: string; date: string; title: string; icon: string; event?: FamilyEvent; link?: string }
+export type CalItem = {
+  key: string; date: string; title: string; icon: string; link?: string
+  event?: FamilyEvent; trip?: Trip; sub?: TripItem; time?: string | null
+}
+
+const SUB_ICON: Partial<Record<TripItem['kind'], string>> = { schedule: '📍', stay: '🏨', transport: '🚆' }
 
 const pad = (n: number) => String(n).padStart(2, '0')
 const ymd = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
@@ -32,13 +39,15 @@ export function useCalendarItems() {
   const events = useRows<FamilyEvent>('events', { order: 'start_date', ascending: true })
   const people = useRows<Person>('people').rows
   const annivs = useRows<Anniversary>('anniversaries').rows
-  const trips = useRows<Trip>('trips').rows
+  const tripsQ = useRows<Trip>('trips')
+  const trips = tripsQ.rows
+  const tripItems = useRows<TripItem>('trip_items', { order: 'day', ascending: true }).rows
 
   const itemsBetween = (from: string, to: string): CalItem[] => {
     const out: CalItem[] = []
     for (const e of events.rows) {
       for (const day of eachDay(e.start_date, e.end_date && e.end_date > e.start_date ? e.end_date : e.start_date)) {
-        if (day >= from && day <= to) out.push({ key: `e${e.id}${day}`, date: day, title: e.title, icon: KIND_LABEL[e.kind]?.icon ?? '📌', event: e })
+        if (day >= from && day <= to) out.push({ key: `e${e.id}${day}`, date: day, title: e.title, icon: KIND_LABEL[e.kind]?.icon ?? '📌', event: e, time: e.time })
       }
     }
     const years = [...new Set([from.slice(0, 4), to.slice(0, 4)])]
@@ -48,14 +57,28 @@ export function useCalendarItems() {
     for (const a of annivs) for (const d of a.yearly ? yearly(a.date) : [a.date].filter((d) => d >= from && d <= to))
       out.push({ key: `a${a.id}${d}`, date: d, title: a.title, icon: '💝', link: '/people' })
     for (const t of trips) if (t.start_date) for (const d of eachDay(t.start_date, t.end_date ?? t.start_date))
-      if (d >= from && d <= to) out.push({ key: `t${t.id}${d}`, date: d, title: t.title, icon: '✈️', link: `/trips/${t.id}` })
-    return out.sort((a, b) => a.date.localeCompare(b.date) || (a.event?.time ?? '').localeCompare(b.event?.time ?? ''))
+      if (d >= from && d <= to) out.push({ key: `t${t.id}${d}`, date: d, title: t.title, icon: '✈️', trip: t })
+    // 여행 안의 세부 일정(일정·숙소·교통)도 해당 날짜에 표시
+    for (const i of tripItems) if (i.day && i.day >= from && i.day <= to && SUB_ICON[i.kind])
+      out.push({ key: `i${i.id}`, date: i.day, title: `${i.title}`, icon: SUB_ICON[i.kind]!, sub: i, time: i.time,
+        link: `/trips/${i.trip_id}`, trip: trips.find((t) => t.id === i.trip_id) })
+    // 여행(기간) → 하루 종일 일정 → 시간 있는 일정 순
+    const rank = (x: CalItem) => (x.trip && !x.sub ? 0 : x.time ? 2 : 1)
+    return out.sort((a, b) => a.date.localeCompare(b.date) || rank(a) - rank(b) || (a.time ?? '').localeCompare(b.time ?? ''))
   }
-  return { itemsBetween, reload: events.reload, people }
+  const reload = () => { events.reload(); tripsQ.reload() }
+  return { itemsBetween, reload, people }
 }
 
-type Draft = Omit<FamilyEvent, 'id' | 'family_id'> & { id?: string }
+/** 일정과 여행을 한 화면에서 편집하기 위한 공통 입력값. source는 원래 저장된 곳 */
+type Draft = Omit<FamilyEvent, 'id' | 'family_id' | 'kind'> & { id?: string; kind: DraftKind; source?: 'event' | 'trip' }
 const blank = (date: string): Draft => ({ title: '', kind: 'event', start_date: date, end_date: null, time: null, location: null, person_ids: [], notes: null })
+const fromEvent = (e: FamilyEvent): Draft => ({ ...e, source: 'event' })
+const fromTrip = (t: Trip): Draft => ({
+  id: t.id, source: 'trip', kind: 'trip', title: t.title, start_date: t.start_date ?? today(), end_date: t.end_date,
+  time: null, location: t.destination, person_ids: t.person_ids ?? [], notes: t.notes,
+})
+export const draftOf = (it: CalItem): Draft | null => (it.sub ? null : it.event ? fromEvent(it.event) : it.trip ? fromTrip(it.trip) : null)
 
 export default function CalendarPage() {
   const family = useFamily()
@@ -63,6 +86,7 @@ export default function CalendarPage() {
   const [month, setMonth] = useState(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1) })
   const [selected, setSelected] = useState(today())
   const [edit, setEdit] = useState<Draft | null>(null)
+  const nav = useNavigate()
   const names = useMemo(() => new Map(people.map((p) => [p.id, p.name])), [people])
 
   // 6주 달력 (일요일 시작)
@@ -77,24 +101,42 @@ export default function CalendarPage() {
   const upcomingTo = ymd(new Date(Date.now() + 30 * 86400000))
   const upcoming = itemsBetween(today(), upcomingTo).filter((i, idx, arr) => arr.findIndex((x) => x.title === i.title && x.icon === i.icon) === idx)
 
-  const save = async () => {
+  const save = async (openTrip = false) => {
     if (!edit) return
-    const { id, ...rest } = edit
-    const row = clean({ ...rest, family_id: family.id })
-    const { error } = id ? await supabase.from('events').update(row).eq('id', id) : await supabase.from('events').insert(row)
-    if (error) return alert(error.message.includes('events') ? `일정 테이블이 없습니다. README의 "일정 기능 추가" SQL을 실행해주세요.\n${error.message}` : error.message)
+    const { id, source, kind, ...rest } = edit
+    const isTrip = kind === 'trip'
+    const target = isTrip ? 'trip' : 'event'
+    // 종류를 여행 ↔ 일반 일정으로 바꾸면 원래 자리에서 지우고 새로 만든다
+    const sameTable = id && source === target
+    let newId = id
+    if (isTrip) {
+      const row = clean({ title: rest.title, destination: rest.location, start_date: rest.start_date, end_date: rest.end_date ?? rest.start_date,
+        notes: rest.notes, person_ids: rest.person_ids, family_id: family.id })
+      const res = sameTable
+        ? await supabase.from('trips').update(row).eq('id', id).select('id').single()
+        : await supabase.from('trips').insert(row).select('id').single()
+      if (res.error) return alert(res.error.message)
+      newId = res.data.id
+    } else {
+      const row = clean({ ...rest, kind, family_id: family.id })
+      const res = sameTable ? await supabase.from('events').update(row).eq('id', id) : await supabase.from('events').insert(row)
+      if (res.error) return alert(res.error.message)
+    }
+    if (id && !sameTable) await supabase.from(source === 'trip' ? 'trips' : 'events').delete().eq('id', id)
     setEdit(null); reload()
+    if (isTrip && openTrip && newId) nav(`/trips/${newId}`)
   }
-  const remove = async (id: string) => {
-    if (!confirm('일정을 삭제할까요?')) return
-    await supabase.from('events').delete().eq('id', id); setEdit(null); reload()
+  const remove = async (d: Draft) => {
+    if (!confirm(d.source === 'trip' ? '여행과 그 안의 세부 계획을 모두 삭제할까요?' : '일정을 삭제할까요?')) return
+    await supabase.from(d.source === 'trip' ? 'trips' : 'events').delete().eq('id', d.id!); setEdit(null); reload()
   }
+  const open = (it: CalItem) => { const d = draftOf(it); if (d) setEdit(d); else if (it.link) nav(it.link) }
 
   const shift = (n: number) => setMonth(new Date(month.getFullYear(), month.getMonth() + n, 1))
 
   return (
     <div>
-      <PageHeader title="가족 일정" action={<button onClick={() => setEdit(blank(selected))}>+ 일정</button>} />
+      <PageHeader title="가족 일정" action={<div className="row"><Link to="/trips" className="hint">✈️ 여행 목록</Link><button onClick={() => setEdit(blank(selected))}>+ 일정</button></div>} />
 
       <div className="cal-head">
         <button className="ghost" onClick={() => shift(-1)}>◀</button>
@@ -123,35 +165,36 @@ export default function CalendarPage() {
 
       <section className="card">
         <div className="page-header"><h2>{fmt(selected)}</h2><button className="secondary" onClick={() => setEdit(blank(selected))}>+ 이 날 일정</button></div>
-        <ItemList items={dayItems} names={names} onEdit={(e) => setEdit({ ...e })} empty="이 날은 일정이 없습니다." />
+        <ItemList items={dayItems} names={names} onOpen={open} empty="이 날은 일정이 없습니다." />
       </section>
 
       <section className="card">
         <h2>앞으로 30일</h2>
-        <ItemList items={upcoming} names={names} onEdit={(e) => setEdit({ ...e })} showDate empty="다가오는 일정이 없습니다." />
+        <ItemList items={upcoming} names={names} onOpen={open} showDate empty="다가오는 일정이 없습니다." />
       </section>
 
       {edit && (
-        <Modal title={edit.id ? '일정 수정' : '새 일정'} onClose={() => setEdit(null)}>
-          <Field label="제목"><input value={edit.title} onChange={(e) => setEdit({ ...edit, title: e.target.value })} placeholder="할머니 칠순 잔치, 아이 예방접종…" /></Field>
+        <Modal title={edit.id ? (edit.kind === 'trip' ? '여행 수정' : '일정 수정') : '새 일정'} onClose={() => setEdit(null)}>
           <Field label="종류">
             <div className="chips">
-              {(Object.keys(KIND_LABEL) as EventKind[]).map((k) => (
+              {(Object.keys(KIND_LABEL) as DraftKind[]).map((k) => (
                 <button type="button" key={k} className={`chip ${edit.kind === k ? 'on' : ''}`} onClick={() => setEdit({ ...edit, kind: k })}>
                   {KIND_LABEL[k].icon} {KIND_LABEL[k].label}
                 </button>
               ))}
             </div>
           </Field>
+          <Field label="제목"><input value={edit.title} onChange={(e) => setEdit({ ...edit, title: e.target.value })}
+            placeholder={edit.kind === 'trip' ? '2027 제주 가족여행' : '할머니 칠순 잔치, 아이 예방접종…'} /></Field>
           <div className="row">
-            <Field label="날짜"><input type="date" value={edit.start_date} onChange={(e) => setEdit({ ...edit, start_date: e.target.value })} /></Field>
-            <Field label="끝나는 날 (선택)"><input type="date" value={edit.end_date ?? ''} onChange={(e) => setEdit({ ...edit, end_date: e.target.value || null })} /></Field>
+            <Field label={edit.kind === 'trip' ? '출발' : '날짜'}><input type="date" value={edit.start_date} onChange={(e) => setEdit({ ...edit, start_date: e.target.value })} /></Field>
+            <Field label={edit.kind === 'trip' ? '돌아오는 날' : '끝나는 날 (선택)'}><input type="date" value={edit.end_date ?? ''} onChange={(e) => setEdit({ ...edit, end_date: e.target.value || null })} /></Field>
           </div>
           <div className="row">
-            <Field label="시간"><input type="time" value={edit.time ?? ''} onChange={(e) => setEdit({ ...edit, time: e.target.value || null })} /></Field>
-            <Field label="장소"><input value={edit.location ?? ''} onChange={(e) => setEdit({ ...edit, location: e.target.value || null })} /></Field>
+            {edit.kind !== 'trip' && <Field label="시간"><input type="time" value={edit.time ?? ''} onChange={(e) => setEdit({ ...edit, time: e.target.value || null })} /></Field>}
+            <Field label={edit.kind === 'trip' ? '목적지' : '장소'}><input value={edit.location ?? ''} onChange={(e) => setEdit({ ...edit, location: e.target.value || null })} /></Field>
           </div>
-          <Field label="참석하는 사람">
+          <Field label={edit.kind === 'trip' ? '함께 가는 사람' : '참석하는 사람'}>
             <div className="chips">
               {people.map((p) => (
                 <button type="button" key={p.id} className={`chip ${edit.person_ids.includes(p.id) ? 'on' : ''}`}
@@ -163,9 +206,13 @@ export default function CalendarPage() {
             </div>
           </Field>
           <Field label="메모 (준비물, 연락처, 회비 등)"><textarea value={edit.notes ?? ''} onChange={(e) => setEdit({ ...edit, notes: e.target.value || null })} /></Field>
+          {edit.kind === 'trip' && (
+            <p className="hint">저장하면 여행 목록에도 들어가고, 세부 계획(일정·숙소·교통·준비물·경비)은 여행 상세에서 채울 수 있어요. 세부 일정도 이 달력에 함께 표시됩니다.</p>
+          )}
           <div className="actions">
-            {edit.id && <button className="danger" onClick={() => remove(edit.id!)}>삭제</button>}
-            <button disabled={!edit.title || !edit.start_date} onClick={save}>저장</button>
+            {edit.id && <button className="danger" onClick={() => remove(edit)}>삭제</button>}
+            {edit.kind === 'trip' && <button className="secondary" disabled={!edit.title || !edit.start_date} onClick={() => save(true)}>저장하고 세부 계획 →</button>}
+            <button disabled={!edit.title || !edit.start_date} onClick={() => save()}>저장</button>
           </div>
         </Modal>
       )}
@@ -173,27 +220,33 @@ export default function CalendarPage() {
   )
 }
 
-export function ItemList({ items, names, onEdit, showDate, empty }: {
-  items: CalItem[]; names: Map<string, string>; onEdit?: (e: FamilyEvent) => void; showDate?: boolean; empty: string
+export function ItemList({ items, names, onOpen, showDate, empty }: {
+  items: CalItem[]; names: Map<string, string>; onOpen?: (it: CalItem) => void; showDate?: boolean; empty: string
 }) {
   if (!items.length) return <p className="hint">{empty}</p>
   return (
     <ul className="list">
       {items.map((it) => {
         const e = it.event
+        const t = !it.sub ? it.trip : undefined
+        const place = e?.location ?? t?.destination
+        const who = e?.person_ids ?? t?.person_ids ?? []
         const body = (
           <span>
             {showDate && <span className="hint">{fmt(it.date)} </span>}
             {it.icon} <strong>{it.title}</strong>
-            {e?.time && <span className="hint"> · {e.time}</span>}
-            {e?.location && <span className="hint"> · 📍{e.location}</span>}
-            {!!e?.person_ids.length && <span className="hint"> · {e.person_ids.map((id) => names.get(id)).filter(Boolean).join(', ')}</span>}
+            {it.time && <span className="hint"> · {it.time}</span>}
+            {it.sub && it.trip && <span className="hint"> · ✈️ {it.trip.title}</span>}
+            {t && <span className="hint"> · {fmt(t.start_date)}~{fmt(t.end_date)}</span>}
+            {place && <span className="hint"> · 📍{place}</span>}
+            {!!who.length && <span className="hint"> · {who.map((id) => names.get(id)).filter(Boolean).join(', ')}</span>}
             {e?.notes && <span className="hint block">{e.notes}</span>}
           </span>
         )
+        const clickable = onOpen && (e || it.trip || it.link)
         return (
-          <li key={it.key} onClick={() => e && onEdit?.(e)}>
-            {it.link ? <Link to={it.link}>{body}</Link> : body}
+          <li key={it.key} onClick={() => clickable && onOpen?.(it)}>
+            {!onOpen && it.link ? <Link to={it.link}>{body}</Link> : !onOpen && t ? <Link to={`/trips/${t.id}`}>{body}</Link> : body}
           </li>
         )
       })}
