@@ -1,16 +1,18 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useFamily, useRows } from '../lib/app'
 import { fmt, today } from '../lib/dates'
 import type { Entry, Trip } from '../lib/types'
 import { PhotoStrip } from '../components/Photos'
 import { ItemList, useCalendarItems } from './Calendar'
+import MiniCalendar from '../components/MiniCalendar'
 
 export default function Home() {
   const family = useFamily()
   const { itemsBetween, people } = useCalendarItems()
   const entries = useRows<Entry>('entries', { order: 'date' }).rows.slice(0, 5)
   const trips = useRows<Trip>('trips', { order: 'start_date' }).rows
+  const [day, setDay] = useState<string | null>(null)
   const names = useMemo(() => new Map(people.map((p) => [p.id, p.name])), [people])
 
   const t = today()
@@ -24,25 +26,29 @@ export default function Home() {
 
   return (
     <div>
-      <h1>{family.name}</h1>
-      <section className="card">
-        <div className="page-header"><h2>다가오는 30일</h2><Link to="/calendar">달력 →</Link></div>
-        {upcoming.length ? (
-          <ul className="list">
-            {upcoming.slice(0, 8).map((u) => (
-              <li key={u.key}>
-                <span>{u.icon} {u.title}{u.event?.time && <span className="hint"> · {u.event.time}</span>}</span>
-                <span className="badge">{days(u.date) === 0 ? '오늘' : `D-${days(u.date)}`}</span>
-              </li>
-            ))}
-          </ul>
-        ) : <p className="hint">30일 안에 일정이 없습니다. <Link to="/calendar">일정</Link>에서 가족 행사를 추가해보세요.</p>}
-      </section>
-
-      <section className="card">
-        <h2>오늘</h2>
-        <ItemList items={itemsBetween(t, t)} names={names} empty="오늘은 일정이 없습니다." />
-      </section>
+      <div className="home-title hint">{family.name}</div>
+      <MiniCalendar itemsBetween={itemsBetween} selected={day} onSelect={setDay} />
+      {day ? (
+        <section className="card home-list">
+          <div className="page-header"><strong>{fmt(day)}</strong><Link to="/calendar">달력에서 추가 →</Link></div>
+          <ItemList items={itemsBetween(day, day)} names={names} empty="이 날은 일정이 없습니다." />
+        </section>
+      ) : (
+        <section className="card home-list">
+          {upcoming.length ? (
+            <ul className="list">
+              {upcoming.slice(0, 10).map((u) => (
+                <li key={u.key}>
+                  <Link to={u.trip && !u.sub ? `/trips/${u.trip.id}` : u.link ?? '/calendar'} className="row-link">
+                    <span className="hint">{fmt(u.date).slice(5)}</span> {u.icon} {u.title}{u.time && <span className="hint"> · {u.time}</span>}
+                  </Link>
+                  <span className="badge">{days(u.date) === 0 ? '오늘' : `D-${days(u.date)}`}</span>
+                </li>
+              ))}
+            </ul>
+          ) : <p className="hint">다가오는 일정이 없습니다. <Link to="/calendar">일정 추가 →</Link></p>}
+        </section>
+      )}
 
       {nextTrip && (
         <section className="card">

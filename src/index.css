@@ -155,3 +155,18 @@ main { flex: 1; padding: 20px; max-width: 900px; margin: 0 auto; width: 100%; pa
 .history { list-style: none; padding: 0; margin: 0; }
 .history > li { padding: 10px 0; border-bottom: 1px solid var(--line); }
 .history ul { margin: 4px 0 0; padding-left: 18px; font-size: .92rem; }
+.mini-cal { padding: 10px 12px; }
+.mini-head { display: flex; justify-content: center; align-items: center; gap: 12px; margin-bottom: 4px; }
+.mini-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; text-align: center; }
+.mini-w { font-size: .7rem; color: var(--muted); padding: 2px 0; }
+.mini-d { background: none; color: var(--ink); font-weight: 500; padding: 4px 0 2px; border-radius: 10px; display: flex; flex-direction: column; align-items: center; line-height: 1.1; }
+.mini-d span { font-size: .85rem; width: 26px; height: 26px; display: grid; place-items: center; border-radius: 999px; }
+.mini-d .dots { font-style: normal; font-size: .6rem; color: var(--accent-dark); height: 8px; letter-spacing: -1px; }
+.mini-d.out { color: #d4cabe; } .mini-d.out .dots { opacity: .4; }
+.mini-d.sun span { color: var(--danger); }
+.mini-d.today span { background: var(--accent); color: #fff; }
+.mini-d.sel { background: #fdebd6; }
+.mini-d.trip .dots { color: #3b82c4; }
+.home-list { padding-top: 6px; padding-bottom: 6px; }
+.home-list .row-link { color: inherit; flex: 1; }
+.home-title { font-weight: 700; margin: 0 0 6px 2px; }
