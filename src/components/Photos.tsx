@@ -1,20 +1,67 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { useFamily } from '../lib/app'
-import { useThumbUrls } from '../lib/thumbs'
+import { useBestUrls, useThumbUrls } from '../lib/thumbs'
+import { fmt } from '../lib/dates'
 import { googleClientId, hasValidToken, pickPhotos, requestToken } from '../lib/googlePhotos'
 import { uploadPhotos } from '../lib/upload'
 import type { PhotoRef } from '../lib/types'
 import { Modal } from './ui'
 
-export function Thumb({ photo, url, onClick, selected }: {
-  photo: PhotoRef; url?: string; onClick?: () => void; selected?: boolean
+export function Thumb({ photo, url, onClick, selected, onZoom }: {
+  photo: PhotoRef; url?: string; onClick?: () => void; selected?: boolean; onZoom?: () => void
 }) {
   return (
-    <button type="button" className={`thumb ${selected ? 'selected' : ''}`} onClick={onClick}
-      title={photo.filename ?? ''} disabled={!onClick}>
-      {url ? <img src={url} alt={photo.filename ?? ''} loading="lazy" /> : <span className="thumb-ph">📷</span>}
-    </button>
+    <div className="thumb-wrap">
+      <button type="button" className={`thumb ${selected ? 'selected' : ''}`} onClick={onClick ?? onZoom}
+        title={photo.filename ?? ''} disabled={!onClick && !onZoom}>
+        {url ? <img src={url} alt={photo.filename ?? ''} loading="lazy" /> : <span className="thumb-ph">📷</span>}
+      </button>
+      {onClick && onZoom && <button type="button" className="zoom" onClick={onZoom} aria-label="크게 보기">🔍</button>}
+      {photo.source === 'upload' && <span className="src-badge" title="직접 올린 사진">📤</span>}
+    </div>
+  )
+}
+
+/** 사진 크게 보기. 좌우로 넘기고, onRemove가 있으면 "이 사진 빼기" 버튼을 보여줍니다 */
+export function Lightbox({ photos, index, onIndex, onClose, onRemove }: {
+  photos: PhotoRef[]; index: number; onIndex: (i: number) => void; onClose: () => void; onRemove?: (p: PhotoRef) => void
+}) {
+  const photo = photos[index]
+  const urls = useBestUrls(photo ? [photo] : [])
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+      if (e.key === 'ArrowLeft' && index > 0) onIndex(index - 1)
+      if (e.key === 'ArrowRight' && index < photos.length - 1) onIndex(index + 1)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [index, photos.length, onClose, onIndex])
+  if (!photo) return null
+  return (
+    <div className="lightbox" onClick={onClose}>
+      <div className="lb-body" onClick={(e) => e.stopPropagation()}>
+        <div className="lb-img">
+          {index > 0 && <button className="lb-nav left" onClick={() => onIndex(index - 1)} aria-label="이전">‹</button>}
+          {urls[photo.id] ? <img src={urls[photo.id]} alt={photo.filename ?? ''} /> : <div className="thumb-ph big">📷</div>}
+          {index < photos.length - 1 && <button className="lb-nav right" onClick={() => onIndex(index + 1)} aria-label="다음">›</button>}
+        </div>
+        <div className="lb-info">
+          <div>
+            <strong>{photo.filename ?? '사진'}</strong>
+            <div className="hint">
+              {photo.taken_at && `${fmt(photo.taken_at)} · `}{photo.width && photo.height ? `${photo.width}×${photo.height} · ` : ''}
+              {photo.source === 'upload' ? '📤 직접 올린 사진' : '🔗 구글포토 (미리보기)'} · {index + 1}/{photos.length}
+            </div>
+          </div>
+          <div className="row">
+            {onRemove && <button className="danger" onClick={() => onRemove(photo)}>이 사진 빼기</button>}
+            <button onClick={onClose}>닫기</button>
+          </div>
+        </div>
+      </div>
+    </div>
   )
 }
 
@@ -33,11 +80,20 @@ export function usePhotos(ids: string[]) {
   return photos
 }
 
-export function PhotoStrip({ ids }: { ids: string[] }) {
+export function PhotoStrip({ ids, onRemove }: { ids: string[]; onRemove?: (id: string) => void }) {
   const photos = usePhotos(ids)
   const urls = useThumbUrls(photos)
+  const [open, setOpen] = useState<number | null>(null)
   if (!photos.length) return null
-  return <div className="strip">{photos.map((p) => <Thumb key={p.id} photo={p} url={urls[p.thumb_path ?? '']} />)}</div>
+  return (
+    <div className="strip" onClick={(e) => e.stopPropagation()}>
+      {photos.map((p, i) => <Thumb key={p.id} photo={p} url={urls[p.thumb_path ?? '']} onZoom={() => setOpen(i)} />)}
+      {open !== null && (
+        <Lightbox photos={photos} index={open} onIndex={setOpen} onClose={() => setOpen(null)}
+          onRemove={onRemove && ((p) => { onRemove(p.id); setOpen(null) })} />
+      )}
+    </div>
+  )
 }
 
 /** 구글포토 Picker 버튼. 두 번의 클릭(권한 → 창 열기)으로 나눠 팝업 차단을 피합니다. */
@@ -120,15 +176,17 @@ export function PhotoChooser({ value, onChange, onClose }: {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { load() }, [family.id])
 
+  const [zoom, setZoom] = useState<number | null>(null)
   const toggle = (id: string) => onChange(value.includes(id) ? value.filter((v) => v !== id) : [...value, id])
 
   return (
     <Modal title="사진 고르기" onClose={onClose}>
       <AddPhotoButtons onAdded={(ps) => { load(); onChange([...new Set([...value, ...ps.map((p) => p.id)])]) }} />
-      <p className="hint">사진 보관함 ({all.length}장) — 눌러서 선택/해제</p>
+      <p className="hint">사진 보관함 ({all.length}장) — 눌러서 선택/해제, 🔍로 크게 보기</p>
       <div className="grid">
-        {all.map((p) => <Thumb key={p.id} photo={p} url={urls[p.thumb_path ?? '']} selected={value.includes(p.id)} onClick={() => toggle(p.id)} />)}
+        {all.map((p, i) => <Thumb key={p.id} photo={p} url={urls[p.thumb_path ?? '']} selected={value.includes(p.id)} onClick={() => toggle(p.id)} onZoom={() => setZoom(i)} />)}
       </div>
+      {zoom !== null && <Lightbox photos={all} index={zoom} onIndex={setZoom} onClose={() => setZoom(null)} />}
       <div className="actions"><button onClick={onClose}>완료 ({value.length}장)</button></div>
     </Modal>
   )
@@ -138,7 +196,8 @@ export function PhotoField({ value, onChange }: { value: string[]; onChange: (id
   const [open, setOpen] = useState(false)
   return (
     <div>
-      <PhotoStrip ids={value} />
+      <PhotoStrip ids={value} onRemove={(id) => onChange(value.filter((v) => v !== id))} />
+      {!!value.length && <p className="hint">사진을 누르면 크게 볼 수 있어요.</p>}
       <button type="button" className="secondary" onClick={() => setOpen(true)}>사진 추가 ({value.length})</button>
       {open && <PhotoChooser value={value} onChange={onChange} onClose={() => setOpen(false)} />}
     </div>

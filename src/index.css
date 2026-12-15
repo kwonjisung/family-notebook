@@ -136,3 +136,15 @@ main { flex: 1; padding: 20px; max-width: 900px; margin: 0 auto; width: 100%; pa
 .button-like { display: inline-block; border-radius: 10px; padding: .6em 1em; font-weight: 600; cursor: pointer; background: var(--accent); color: #fff; }
 .button-like.secondary { background: #fff; color: var(--accent-dark); border: 1px solid var(--accent); }
 .button-like.disabled { opacity: .5; pointer-events: none; }
+.thumb-wrap { position: relative; }
+.thumb-wrap .thumb { width: 100%; }
+.strip .thumb-wrap { width: 72px; flex: none; }
+.zoom { position: absolute; right: 4px; bottom: 4px; background: #fffd; color: var(--ink); padding: 2px 6px; border-radius: 8px; font-size: .8rem; }
+.src-badge { position: absolute; left: 4px; top: 4px; font-size: .7rem; background: #fffc; border-radius: 6px; padding: 0 3px; pointer-events: none; }
+.lightbox { position: fixed; inset: 0; background: #000d; z-index: 80; display: grid; place-items: center; padding: 12px; }
+.lb-body { width: min(1000px, 100%); max-height: 100%; display: flex; flex-direction: column; gap: 10px; }
+.lb-img { position: relative; display: grid; place-items: center; min-height: 200px; }
+.lb-img img { max-width: 100%; max-height: 75vh; border-radius: 8px; object-fit: contain; }
+.lb-nav { position: absolute; top: 50%; transform: translateY(-50%); background: #fff3; color: #fff; font-size: 2rem; padding: 0 14px; border-radius: 999px; }
+.lb-nav.left { left: 4px; } .lb-nav.right { right: 4px; }
+.lb-info { background: #fff; border-radius: 12px; padding: 10px 14px; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
