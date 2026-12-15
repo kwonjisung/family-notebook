@@ -13,6 +13,7 @@ import { PhotobookList, PhotobookView } from './pages/Photobooks'
 import PhotoLibrary from './pages/PhotoLibrary'
 import Settings from './pages/Settings'
 import CalendarPage from './pages/Calendar'
+import VersionFooter from './components/VersionFooter'
 
 const NAV = [
   { to: '/', label: '홈', icon: '🏠' },
@@ -54,6 +55,7 @@ function Shell() {
           <Route path="/photos" element={<PhotoLibrary />} />
           <Route path="/settings" element={<Settings />} />
         </Routes>
+        <VersionFooter />
       </main>
     </div>
   )
