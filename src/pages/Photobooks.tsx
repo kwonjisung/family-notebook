@@ -6,7 +6,7 @@ import { fmt } from '../lib/dates'
 import type { AlbumLink, Photobook, PhotobookPage, Trip } from '../lib/types'
 import { Empty, Field, Modal, PageHeader, clean } from '../components/ui'
 import { PhotoChooser, usePhotos } from '../components/Photos'
-import { useThumbUrls } from '../lib/thumbs'
+import { useBestUrls, useThumbUrls } from '../lib/thumbs'
 
 export function PhotobookList() {
   const family = useFamily()
@@ -78,7 +78,7 @@ export function PhotobookView() {
   const trips = useRows<Trip>('trips').rows
   const pages = pagesQ.rows
   const photos = usePhotos(pages.map((p) => p.photo_id))
-  const urls = useThumbUrls(photos)
+  const best = useBestUrls(photos)
   const [choosing, setChoosing] = useState(false)
   const [editing, setEditing] = useState(false)
   const [picked, setPicked] = useState<string[]>([])
@@ -138,7 +138,7 @@ export function PhotobookView() {
           const ph = byId.get(pg.photo_id)
           return (
             <figure key={pg.id} className="page">
-              {ph && urls[ph.thumb_path ?? ''] ? <img src={urls[ph.thumb_path ?? '']} alt={ph.filename ?? ''} /> : <div className="thumb-ph big">📷</div>}
+              {ph && best[ph.id] ? <img src={best[ph.id]} alt={ph.filename ?? ''} /> : <div className="thumb-ph big">📷</div>}
               {editing ? (
                 <div className="page-edit">
                   <input defaultValue={pg.caption ?? ''} placeholder="캡션" onBlur={(e) => caption(pg, e.target.value)} />

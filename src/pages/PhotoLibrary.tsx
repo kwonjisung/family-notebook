@@ -2,18 +2,19 @@ import { useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { useFamily, useRows } from '../lib/app'
 import { fmt } from '../lib/dates'
-import { useThumbUrls } from '../lib/thumbs'
+import { useBestUrls, useThumbUrls } from '../lib/thumbs'
 import type { AlbumLink, PhotoRef } from '../lib/types'
 import { Empty, Field, Modal, PageHeader } from '../components/ui'
-import { GooglePickButton, Thumb } from '../components/Photos'
+import { AddPhotoButtons, Thumb } from '../components/Photos'
 
 export default function PhotoLibrary() {
   const family = useFamily()
   const photos = useRows<PhotoRef>('photo_refs', { order: 'taken_at' })
   const links = useRows<AlbumLink>('album_links')
-  const urls = useThumbUrls(photos.rows)
-  const [link, setLink] = useState<Partial<AlbumLink> | null>(null)
   const [detail, setDetail] = useState<PhotoRef | null>(null)
+  const urls = useThumbUrls(photos.rows)
+  const big = useBestUrls(detail ? [detail] : [])
+  const [link, setLink] = useState<Partial<AlbumLink> | null>(null)
 
   const saveLink = async () => {
     const row = { title: link!.title, url: link!.url, note: link!.note || null, family_id: family.id }
@@ -26,8 +27,12 @@ export default function PhotoLibrary() {
   }
 
   const unlink = async (p: PhotoRef) => {
-    if (!confirm('이 사진 연결을 지울까요? 구글포토 원본은 지워지지 않고, 이 사진이 들어간 포토북 페이지는 함께 빠집니다.')) return
+    const msg = p.source === 'upload'
+      ? '이 사진을 삭제할까요? 직접 올린 사진이라 앱에서 완전히 지워지고, 이 사진이 들어간 포토북 페이지도 함께 빠집니다.'
+      : '이 사진 연결을 지울까요? 구글포토 원본은 지워지지 않고, 이 사진이 들어간 포토북 페이지는 함께 빠집니다.'
+    if (!confirm(msg)) return
     if (p.thumb_path) await supabase.storage.from('thumbs').remove([p.thumb_path])
+    if (p.full_path) await supabase.storage.from('photos').remove([p.full_path])
     await supabase.from('photo_refs').delete().eq('id', p.id)
     setDetail(null); photos.reload()
   }
@@ -46,9 +51,10 @@ export default function PhotoLibrary() {
         {!links.rows.length && <li className="hint">아직 공유앨범 링크가 없습니다.</li>}
       </ul>
 
-      <PageHeader title={`연결된 사진 (${photos.rows.length})`} />
-      <GooglePickButton onPicked={() => photos.reload()} />
-      {!photos.rows.length && <Empty>구글포토에서 사진을 고르면 작은 미리보기와 정보만 저장됩니다.</Empty>}
+      <PageHeader title={`사진 보관함 (${photos.rows.length})`} />
+      <AddPhotoButtons onAdded={() => photos.reload()} />
+      <p className="hint">구글포토에서 고르면 원본은 구글포토에 두고 미리보기만 저장합니다. 기기에서 올린 사진은 긴 변 1600px로 줄여서 앱에 저장합니다.</p>
+      {!photos.rows.length && <Empty>아직 사진이 없습니다.</Empty>}
       <div className="grid">
         {photos.rows.map((p) => <Thumb key={p.id} photo={p} url={urls[p.thumb_path ?? '']} onClick={() => setDetail(p)} />)}
       </div>
@@ -66,10 +72,10 @@ export default function PhotoLibrary() {
       )}
       {detail && (
         <Modal title={detail.filename ?? '사진'} onClose={() => setDetail(null)}>
-          {urls[detail.thumb_path ?? ''] && <img className="detail-img" src={urls[detail.thumb_path ?? '']} alt="" />}
+          {(big[detail.id] || urls[detail.thumb_path ?? '']) && <img className="detail-img" src={big[detail.id] || urls[detail.thumb_path ?? '']} alt="" />}
           <p>촬영: {fmt(detail.taken_at)} · {detail.width}×{detail.height} · {detail.mime_type}</p>
-          <p className="hint">원본은 구글포토에 있습니다. 앱에는 미리보기(최대 400px)만 저장됩니다.</p>
-          <div className="actions"><button className="danger" onClick={() => unlink(detail)}>연결 해제</button></div>
+          <p className="hint">{detail.source === 'upload' ? '📤 기기에서 직접 올린 사진입니다 (앱에 저장됨).' : '🔗 원본은 구글포토에 있습니다. 앱에는 미리보기(최대 400px)만 저장됩니다.'}</p>
+          <div className="actions"><button className="danger" onClick={() => unlink(detail)}>{detail.source === 'upload' ? '삭제' : '연결 해제'}</button></div>
         </Modal>
       )}
     </div>
