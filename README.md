@@ -92,3 +92,8 @@ supabase/
   schema.sql            테이블 + 가족 단위 권한(RLS) + 썸네일 버킷
   functions/photo-thumb CORS 대비 썸네일 프록시
 ```
+
+## 문서 자동 정리 (Gemini)
+
+기록에 문서 사진을 넣으면 엣지 함수 `analyze-doc`이 Google Gemini(`gemini-3.6-flash`)로 제목·핵심 내용·태그·날짜를 뽑습니다.
+Google AI Studio(https://aistudio.google.com/apikey)에서 API 키를 만들고, Supabase 대시보드 → Edge Functions → Secrets에 `GEMINI_API_KEY`로 넣으세요. 키는 채팅이나 코드에 넣지 마세요.

@@ -1,7 +1,7 @@
 // 기록에 붙인 문서 사진을 읽어 제목과 핵심 내용을 뽑아 주는 함수.
 // 사진은 로그인한 사용자 권한으로 Storage에서 직접 읽으므로, 같은 가족의 사진만 분석할 수 있습니다.
-// 필요한 비밀값: ANTHROPIC_API_KEY (Supabase 대시보드 > Edge Functions > Secrets)
-import Anthropic from 'npm:@anthropic-ai/sdk'
+// 분석 모델: Google Gemini (gemini-3.6-flash)
+// 필요한 비밀값: GEMINI_API_KEY (Google AI Studio에서 발급 → Supabase 대시보드 > Edge Functions > Secrets)
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
 const cors = {
@@ -12,6 +12,8 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } })
 
 const MAX_IMAGES = 5
+const MODEL = 'gemini-3.6-flash'
+const ENDPOINT = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`
 
 const SYSTEM = `당신은 가족 기록장 앱의 도우미입니다. 사용자가 올린 사진이 문서(안내문, 가정통신문, 영수증, 진단서, 처방전, 계약서, 청첩장, 초대장, 예약 확인서, 성적표 등)인지 판단하고,
 문서라면 가족이 나중에 다시 찾아볼 때 필요한 핵심 정보만 한국어로 정리합니다.
@@ -46,8 +48,8 @@ function toBase64(buf: ArrayBuffer) {
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors })
   try {
-    const apiKey = Deno.env.get('ANTHROPIC_API_KEY')
-    if (!apiKey) return json({ error: 'ANTHROPIC_API_KEY가 설정되지 않았습니다' }, 500)
+    const apiKey = Deno.env.get('GEMINI_API_KEY')
+    if (!apiKey) return json({ error: 'GEMINI_API_KEY가 설정되지 않았습니다' }, 500)
 
     const { photo_ids } = await req.json() as { photo_ids: string[] }
     if (!Array.isArray(photo_ids) || !photo_ids.length) return json({ error: 'photo_ids가 필요합니다' }, 400)
@@ -60,39 +62,52 @@ Deno.serve(async (req) => {
       .in('id', photo_ids.slice(0, MAX_IMAGES))
     if (error) return json({ error: error.message }, 400)
 
-    const images: Anthropic.Beta.BetaImageBlockParam[] = []
+    const images: { inlineData: { mimeType: string; data: string } }[] = []
     for (const p of photos ?? []) {
       const [bucket, path] = p.full_path ? ['photos', p.full_path] : ['thumbs', p.thumb_path]
       if (!path) continue
       const file = await sb.storage.from(bucket).download(path)
       if (file.error || !file.data) continue
       const type = file.data.type === 'image/webp' || path.endsWith('.webp') ? 'image/webp' : 'image/jpeg'
-      images.push({ type: 'image', source: { type: 'base64', media_type: type, data: toBase64(await file.data.arrayBuffer()) } })
+      images.push({ inlineData: { mimeType: type, data: toBase64(await file.data.arrayBuffer()) } })
     }
     if (!images.length) return json({ error: '분석할 사진을 불러오지 못했습니다' }, 400)
 
-    const client = new Anthropic({ apiKey })
-    const response = await client.beta.messages.create({
-      model: 'claude-opus-5-5',
-      max_tokens: 16000,
-      // 문서 읽기는 단순 추출이라 낮은 effort로 비용을 줄임
-      output_config: { effort: 'low', format: { type: 'json_schema', schema: SCHEMA } },
-      // 안전 분류기가 거절하면 서버에서 다른 모델로 자동 재시도
-      betas: ['server-side-fallback-2026-07-01'],
-      fallbacks: 'default',
-      system: SYSTEM,
-      messages: [{ role: 'user', content: [...images, { type: 'text', text: '이 사진을 기록으로 정리해 주세요.' }] }],
+    const call = (generationConfig: Record<string, unknown>) => fetch(ENDPOINT, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: SYSTEM }] },
+        contents: [{ role: 'user', parts: [...images, { text: '이 사진을 기록으로 정리해 주세요. JSON으로만 답하세요.' }] }],
+        generationConfig,
+      }),
     })
+    // JSON 스키마 강제 → 지원하지 않는 형식이면 JSON 출력만 요청하고 다시 시도
+    let res = await call({ responseMimeType: 'application/json', responseJsonSchema: SCHEMA })
+    if (res.status === 400) res = await call({ responseMimeType: 'application/json' })
+    if (res.status === 400 || res.status === 403) {
+      const t = await res.text()
+      return json({ error: t.includes('API key') ? 'Gemini API 키가 올바르지 않습니다' : `분석 요청 오류: ${t.slice(0, 200)}` }, 500)
+    }
+    if (res.status === 429) return json({ error: '무료 사용량을 넘었거나 요청이 많습니다. 잠시 후 다시 시도해주세요' }, 429)
+    if (!res.ok) return json({ error: `분석 서버 오류 (${res.status})` }, 502)
 
-    if (response.stop_reason === 'refusal') return json({ error: '이 사진은 분석할 수 없습니다' }, 422)
-    const text = response.content.find((b) => b.type === 'text')
-    if (!text || text.type !== 'text') return json({ error: '분석 결과가 비어 있습니다' }, 502)
-    const result = JSON.parse(text.text)
-    return json({ ...result, usage: { input: response.usage.input_tokens, output: response.usage.output_tokens } })
+    const data = await res.json()
+    const cand = data.candidates?.[0]
+    if (!cand || cand.finishReason === 'SAFETY' || data.promptFeedback?.blockReason) return json({ error: '이 사진은 분석할 수 없습니다' }, 422)
+    const text: string = (cand.content?.parts ?? []).filter((p: { text?: string; thought?: boolean }) => p.text && !p.thought).map((p: { text: string }) => p.text).join('')
+    const raw = text.replace(/^```(?:json)?\s*|\s*```$/g, '').trim()
+    const r = JSON.parse(raw)
+    const result = {
+      is_document: Boolean(r.is_document),
+      title: String(r.title ?? ''),
+      body: String(r.body ?? ''),
+      date: String(r.date ?? ''),
+      tags: Array.isArray(r.tags) ? r.tags.map(String).slice(0, 5) : [],
+    }
+    return json({ ...result, usage: data.usageMetadata ?? null })
   } catch (e) {
-    if (e instanceof Anthropic.AuthenticationError) return json({ error: 'Anthropic API 키가 올바르지 않습니다' }, 500)
-    if (e instanceof Anthropic.RateLimitError) return json({ error: '요청이 많습니다. 잠시 후 다시 시도해주세요' }, 429)
-    if (e instanceof Anthropic.APIError) return json({ error: `분석 서버 오류 (${e.status}): ${e.message}` }, 502)
+    if (e instanceof SyntaxError) return json({ error: '분석 결과를 읽지 못했습니다. 다시 시도해주세요' }, 502)
     return json({ error: String(e) }, 500)
   }
 })

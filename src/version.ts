@@ -2,9 +2,10 @@
  * 앱 버전과 개발 빌드 번호. 배포할 때마다 DEV_BUILD를 1 올리고 HISTORY 맨 위에 한 줄 추가합니다.
  */
 export const APP_VERSION = '0.1.0'
-export const DEV_BUILD = 9
+export const DEV_BUILD = 10
 
 export const HISTORY: { dev: number; date: string; changes: string[] }[] = [
+  { dev: 10, date: '2026-12-15', changes: ['문서 자동 정리를 Google Gemini(gemini-3.6-flash)로 전환'] },
   { dev: 9, date: '2026-12-15', changes: ['홈 화면 맨 위에 간단 달력, 바로 아래 다가오는 일정 목록 (날짜를 누르면 그날 일정)'] },
   { dev: 8, date: '2026-12-15', changes: ['기록에 문서 사진을 넣으면 제목·핵심 내용·태그·날짜 자동 정리', '하단 버전 정보, 세 번 누르면 버전 기록'] },
   { dev: 7, date: '2026-12-15', changes: ['사진 크게 보기 (좌우 넘기기, 등록 화면에서 바로 빼기)', '구글포토 사진도 휴대폰 보기용(1600px)으로 저장, WebP 압축'] },
