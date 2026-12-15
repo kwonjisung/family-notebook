@@ -230,3 +230,6 @@ grant select, insert, update, delete on all tables in schema public to authentic
 grant execute on function public.is_family_member(uuid), public.create_family(text, text), public.join_family(text, text) to authenticated;
 alter default privileges in schema public grant select, insert, update, delete on tables to authenticated;
 
+
+-- 로그인하지 않은 방문자(anon)는 가족 관련 함수 호출 불가
+revoke execute on function public.create_family(text, text), public.join_family(text, text), public.is_family_member(uuid) from public, anon;
