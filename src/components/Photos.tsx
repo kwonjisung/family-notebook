@@ -52,10 +52,10 @@ export function Lightbox({ photos, index, onIndex, onClose, onRemove }: {
             <strong>{photo.filename ?? '사진'}</strong>
             <div className="hint">
               {photo.taken_at && `${fmt(photo.taken_at)} · `}{photo.width && photo.height ? `${photo.width}×${photo.height} · ` : ''}
-              {photo.source === 'upload' ? '📤 직접 올린 사진' : photo.full_path ? '🔗 구글포토 (고화질 저장됨)' : '🔗 구글포토 (미리보기)'} · {index + 1}/{photos.length}
+              {photo.source === 'upload' ? '📤 직접 올린 사진' : photo.full_path ? '🔗 구글포토에서 가져옴' : '🔗 구글포토 (작은 미리보기)'} · {index + 1}/{photos.length}
             </div>
             {photo.source !== 'upload' && !photo.full_path && (
-              <div className="hint">글씨가 안 보이면 "고화질로 저장"을 켜고 구글포토에서 같은 사진을 다시 고르세요. 이 사진이 고화질로 바뀝니다.</div>
+              <div className="hint">예전에 작은 미리보기로만 저장된 사진입니다. 구글포토에서 같은 사진을 다시 고르면 선명하게 바뀝니다.</div>
             )}
           </div>
           <div className="row">
@@ -100,14 +100,11 @@ export function PhotoStrip({ ids, onRemove }: { ids: string[]; onRemove?: (id: s
 }
 
 /** 구글포토 Picker 버튼. 두 번의 클릭(권한 → 창 열기)으로 나눠 팝업 차단을 피합니다. */
-const HIRES_KEY = 'family-notebook:hires'
-
 export function GooglePickButton({ onPicked }: { onPicked: (photos: PhotoRef[]) => void }) {
   const family = useFamily()
   const [status, setStatus] = useState('')
   const [busy, setBusy] = useState(false)
   const [authed, setAuthed] = useState(hasValidToken())
-  const [hiRes, setHiRes] = useState(localStorage.getItem(HIRES_KEY) === '1')
 
   if (!googleClientId) return <p className="hint">구글포토 연동을 쓰려면 VITE_GOOGLE_CLIENT_ID를 설정하세요.</p>
 
@@ -120,8 +117,8 @@ export function GooglePickButton({ onPicked }: { onPicked: (photos: PhotoRef[]) 
     setBusy(true)
     try {
       const token = await requestToken()
-      const photos = await pickPhotos(token, family.id, popup, setStatus, { hiRes })
-      setStatus(photos.length ? `${photos.length}장을 ${hiRes ? '고화질로 ' : ''}연결했습니다` : '선택한 사진이 없습니다')
+      const photos = await pickPhotos(token, family.id, popup, setStatus)
+      setStatus(photos.length ? `${photos.length}장을 가져왔습니다` : '선택한 사진이 없습니다')
       onPicked(photos)
     } catch (e) {
       popup?.close()
@@ -134,10 +131,6 @@ export function GooglePickButton({ onPicked }: { onPicked: (photos: PhotoRef[]) 
       {authed
         ? <button type="button" onClick={pick} disabled={busy}>📸 구글포토에서 고르기</button>
         : <button type="button" onClick={connect}>🔗 구글포토 연결하기</button>}
-      <label className="check small">
-        <input type="checkbox" checked={hiRes} onChange={(e) => { setHiRes(e.target.checked); localStorage.setItem(HIRES_KEY, e.target.checked ? '1' : '0') }} />
-        고화질로 저장 (문서·영수증용)
-      </label>
       {status && <p className="hint">{status}</p>}
     </div>
   )

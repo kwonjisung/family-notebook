@@ -53,7 +53,7 @@ export default function PhotoLibrary() {
 
       <PageHeader title={`사진 보관함 (${photos.rows.length})`} />
       <AddPhotoButtons onAdded={() => photos.reload()} />
-      <p className="hint">구글포토에서 고르면 원본은 구글포토에 두고 미리보기만 저장합니다. 기기에서 올린 사진은 긴 변 1600px로 줄여서 앱에 저장합니다.</p>
+      <p className="hint">구글포토에서 고르든 기기에서 올리든, 휴대폰으로 보기 좋은 크기(긴 변 1600px, 장당 약 0.2~0.4MB)로 줄여서 저장합니다.</p>
       {!photos.rows.length && <Empty>아직 사진이 없습니다.</Empty>}
       <div className="grid">
         {photos.rows.map((p) => <Thumb key={p.id} photo={p} url={urls[p.thumb_path ?? '']} onClick={() => setDetail(p)} />)}
@@ -74,7 +74,7 @@ export default function PhotoLibrary() {
         <Modal title={detail.filename ?? '사진'} onClose={() => setDetail(null)}>
           {(big[detail.id] || urls[detail.thumb_path ?? '']) && <img className="detail-img" src={big[detail.id] || urls[detail.thumb_path ?? '']} alt="" />}
           <p>촬영: {fmt(detail.taken_at)} · {detail.width}×{detail.height} · {detail.mime_type}</p>
-          <p className="hint">{detail.source === 'upload' ? '📤 기기에서 직접 올린 사진입니다 (앱에 저장됨).' : (detail.full_path ? '🔗 구글포토 사진 · 고화질본(2048px)이 앱에 저장되어 있습니다.' : '🔗 원본은 구글포토에 있고 앱에는 미리보기(400px)만 있습니다. 글씨가 안 보이면 "고화질로 저장"을 켜고 같은 사진을 다시 고르세요.')}</p>
+          <p className="hint">{detail.source === 'upload' ? '📤 기기에서 직접 올린 사진입니다 (앱에 저장됨).' : (detail.full_path ? '🔗 구글포토에서 가져온 사진 · 원본은 구글포토에 있고 앱에는 보기용(1600px)이 저장되어 있습니다.' : '🔗 예전에 작은 미리보기로만 저장된 사진입니다. 구글포토에서 같은 사진을 다시 고르면 선명하게 바뀝니다.')}</p>
           <div className="actions"><button className="danger" onClick={() => unlink(detail)}>{detail.source === 'upload' ? '삭제' : '연결 해제'}</button></div>
         </Modal>
       )}

@@ -8,12 +8,10 @@
  */
 import { supabase } from './supabase'
 import type { PhotoRef } from './types'
+import { THUMB_MAX, VIEW_MAX, extOf, makeVersions } from './image'
 
 const SCOPE = 'https://www.googleapis.com/auth/photospicker.mediaitems.readonly'
 const API = 'https://photospicker.googleapis.com/v1'
-const THUMB_MAX = 400
-/** 문서·영수증 글씨가 읽히는 크기 */
-const HIRES_MAX = 2048
 
 type TokenResponse = { access_token?: string; expires_in?: number; error?: string }
 type TokenClient = { requestAccessToken: (o?: { prompt?: string }) => void }
@@ -104,7 +102,6 @@ export async function pickPhotos(
   familyId: string,
   popup: Window | null,
   onStatus: (msg: string) => void,
-  opts: { hiRes?: boolean } = {},
 ): Promise<PhotoRef[]> {
   const session = await api<Session>(token, '/sessions', { method: 'POST', body: '{}' })
   const pickerUrl = `${session.pickerUri}/autoclose`
@@ -133,8 +130,8 @@ export async function pickPhotos(
 
   const saved: PhotoRef[] = []
   for (const [i, item] of items.entries()) {
-    onStatus(`${opts.hiRes ? '고화질로 ' : ''}저장하는 중 ${i + 1}/${items.length}`)
-    saved.push(await saveItem(token, familyId, item, opts.hiRes))
+    onStatus(`저장하는 중 ${i + 1}/${items.length}`)
+    saved.push(await saveItem(token, familyId, item))
   }
   api(token, `/sessions/${session.id}`, { method: 'DELETE' }).catch(() => {})
   return saved
@@ -155,48 +152,29 @@ async function fetchSized(token: string, item: PickedMediaItem, size: number): P
   return data as Blob
 }
 
-async function shrink(blob: Blob, max: number, quality: number): Promise<Blob> {
-  const bmp = await createImageBitmap(blob)
-  const scale = Math.min(1, max / Math.max(bmp.width, bmp.height))
-  const canvas = document.createElement('canvas')
-  canvas.width = Math.round(bmp.width * scale)
-  canvas.height = Math.round(bmp.height * scale)
-  canvas.getContext('2d')!.drawImage(bmp, 0, 0, canvas.width, canvas.height)
-  return new Promise((res, rej) => canvas.toBlob((b) => (b ? res(b) : rej(new Error('이미지 변환 실패'))), 'image/jpeg', quality))
-}
-
 /**
- * 고른 사진 저장. 항상 400px 썸네일을 만들고, hiRes면 긴 변 2048px 고화질본도 photos 버킷에 저장합니다.
- * 이미 연결된 사진을 hiRes로 다시 고르면 고화질본만 추가합니다.
+ * 고른 사진 저장: 보기용(1600px)과 썸네일(400px)을 앱에 저장합니다. 원본은 구글포토에 그대로 있습니다.
+ * 예전에 썸네일만 저장된 사진을 다시 고르면 보기용이 추가됩니다. 동영상은 썸네일만 저장합니다.
  */
-async function saveItem(token: string, familyId: string, item: PickedMediaItem, hiRes = false): Promise<PhotoRef> {
+async function saveItem(token: string, familyId: string, item: PickedMediaItem): Promise<PhotoRef> {
   const { data: existing } = await supabase.from('photo_refs').select('*')
     .eq('family_id', familyId).eq('google_media_id', item.id).maybeSingle()
-  const needThumb = !existing?.thumb_path
-  const needFull = hiRes && item.type !== 'VIDEO' && !existing?.full_path
-  if (existing && !needThumb && !needFull) return existing as PhotoRef
+  const isVideo = item.type === 'VIDEO'
+  if (existing?.thumb_path && (existing.full_path || isVideo)) return existing as PhotoRef
 
-  const path = `${familyId}/${crypto.randomUUID()}.jpg`
+  const v = await makeVersions(await fetchSized(token, item, isVideo ? THUMB_MAX * 2 : VIEW_MAX))
+  const base = `${familyId}/${crypto.randomUUID()}`
   let thumbPath = existing?.thumb_path ?? null
-  let fullPath = existing?.full_path ?? null
-  if (needFull) {
-    // 큰 이미지 하나 받아서 고화질본과 썸네일을 둘 다 만든다
-    const big = await fetchSized(token, item, HIRES_MAX)
-    const full = await shrink(big, HIRES_MAX, 0.88)
-    const up = await supabase.storage.from('photos').upload(path, full, { contentType: 'image/jpeg' })
+  let fullPath: string | null = existing?.full_path ?? null
+  if (!isVideo) {
+    fullPath = `${base}.${extOf(v.view)}`
+    const up = await supabase.storage.from('photos').upload(fullPath, v.view, { contentType: v.view.type })
     if (up.error) throw up.error
-    fullPath = path
-    if (needThumb) {
-      const t = await shrink(big, THUMB_MAX, 0.75)
-      const up2 = await supabase.storage.from('thumbs').upload(path, t, { contentType: 'image/jpeg' })
-      if (up2.error) throw up2.error
-      thumbPath = path
-    }
-  } else if (needThumb) {
-    const t = await shrink(await fetchSized(token, item, THUMB_MAX * 2), THUMB_MAX, 0.75)
-    const up = await supabase.storage.from('thumbs').upload(path, t, { contentType: 'image/jpeg' })
+  }
+  if (!thumbPath) {
+    thumbPath = `${base}.${extOf(v.thumb)}`
+    const up = await supabase.storage.from('thumbs').upload(thumbPath, v.thumb, { contentType: v.thumb.type })
     if (up.error) throw up.error
-    thumbPath = path
   }
 
   const meta = item.mediaFile.mediaFileMetadata
