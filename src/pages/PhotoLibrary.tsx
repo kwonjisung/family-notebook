@@ -74,7 +74,7 @@ export default function PhotoLibrary() {
         <Modal title={detail.filename ?? '사진'} onClose={() => setDetail(null)}>
           {(big[detail.id] || urls[detail.thumb_path ?? '']) && <img className="detail-img" src={big[detail.id] || urls[detail.thumb_path ?? '']} alt="" />}
           <p>촬영: {fmt(detail.taken_at)} · {detail.width}×{detail.height} · {detail.mime_type}</p>
-          <p className="hint">{detail.source === 'upload' ? '📤 기기에서 직접 올린 사진입니다 (앱에 저장됨).' : '🔗 원본은 구글포토에 있습니다. 앱에는 미리보기(최대 400px)만 저장됩니다.'}</p>
+          <p className="hint">{detail.source === 'upload' ? '📤 기기에서 직접 올린 사진입니다 (앱에 저장됨).' : (detail.full_path ? '🔗 구글포토 사진 · 고화질본(2048px)이 앱에 저장되어 있습니다.' : '🔗 원본은 구글포토에 있고 앱에는 미리보기(400px)만 있습니다. 글씨가 안 보이면 "고화질로 저장"을 켜고 같은 사진을 다시 고르세요.')}</p>
           <div className="actions"><button className="danger" onClick={() => unlink(detail)}>{detail.source === 'upload' ? '삭제' : '연결 해제'}</button></div>
         </Modal>
       )}

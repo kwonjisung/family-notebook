@@ -148,3 +148,4 @@ main { flex: 1; padding: 20px; max-width: 900px; margin: 0 auto; width: 100%; pa
 .lb-nav { position: absolute; top: 50%; transform: translateY(-50%); background: #fff3; color: #fff; font-size: 2rem; padding: 0 14px; border-radius: 999px; }
 .lb-nav.left { left: 4px; } .lb-nav.right { right: 4px; }
 .lb-info { background: #fff; border-radius: 12px; padding: 10px 14px; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.check.small { font-size: .85rem; color: var(--muted); margin: 6px 0 0; }
