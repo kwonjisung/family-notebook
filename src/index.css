@@ -422,3 +422,20 @@ a.widget:hover { border-color: rgba(255,255,255,.28); }
 .seg.wide { display: flex; width: 100%; margin-bottom: 14px; }
 .seg.wide button { flex: 1; }
 .ssok-save { width: 100%; padding: 16px; border-radius: 18px; font-size: 1.1rem; margin-top: 6px; }
+
+/* 가계부 가져오기: 파일 목록·진행 (dev 016) */
+.file-add { display: flex; align-items: center; justify-content: center; padding: .55em .7em; border: 1px dashed var(--accent); border-radius: 10px; color: var(--accent); font-weight: 600; cursor: pointer; }
+.pick-list { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 12px; }
+.pick { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); }
+.pick.run { border-color: var(--accent); }
+.pick.err { border-color: var(--danger); }
+.pick-icon { font-size: 1.2rem; }
+.pick-name { flex: 1; min-width: 0; display: flex; flex-direction: column; word-break: break-all; font-size: .9rem; }
+.pick-err { color: var(--danger); }
+.pick-state { white-space: nowrap; font-size: .85rem; }
+.spin { display: inline-block; width: 16px; height: 16px; border: 2px solid var(--track); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; vertical-align: middle; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.progress-box { margin: 6px 0 12px; }
+.progress-box .bar { height: 8px; border-radius: 999px; background: var(--track); overflow: hidden; margin-bottom: 4px; }
+.progress-box .bar i { display: block; height: 100%; background: var(--accent); border-radius: 999px; transition: width .4s; }
+.import-go { width: 100%; padding: 12px; margin-bottom: 8px; }

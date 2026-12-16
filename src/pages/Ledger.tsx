@@ -340,33 +340,59 @@ function ImportModal({ owners, expense, income, defaultOwner, onClose, onDone }:
   const [info, setInfo] = useState('')
   const [busy, setBusy] = useState('')
 
-  const onFiles = async (fl: FileList | null) => {
-    const files = [...(fl ?? [])].slice(0, 20)
-    if (!files.length) return
-    const docs = files.filter(isDocFile)
-    setBusy(docs.length ? `📄 AI가 ${docs.length === 1 ? '파일' : `${docs.length}개 파일`}을 읽는 중… (20~60초)` : '파일 읽는 중…'); setInfo(''); setRows(null)
+  type Pick = { key: string; file: File; ai: boolean; state: 'wait' | 'run' | 'ok' | 'err'; count?: number; msg?: string }
+  const [picks, setPicks] = useState<Pick[]>([])
+  const [running, setRunning] = useState(false)
+  const [sec, setSec] = useState(0)
+  const [stage, setStage] = useState('')
+  useEffect(() => {
+    if (!running) return
+    const t0 = Date.now(); setSec(0)
+    const id = setInterval(() => setSec(Math.floor((Date.now() - t0) / 1000)), 1000)
+    return () => clearInterval(id)
+  }, [running])
+
+  /** 파일 고르기: 바로 읽지 않고 목록에만 담음 */
+  const addFiles = (fl: FileList | null) => {
+    const add = [...(fl ?? [])].map((f) => ({ key: crypto.randomUUID(), file: f, ai: isDocFile(f), state: 'wait' as const }))
+    setPicks((p) => [...p, ...add].slice(0, 20)); setRows(null); setInfo(''); setBusy('')
+  }
+  const upd = (key: string, p: Partial<Pick>) => setPicks((ps) => ps.map((x) => (x.key === key ? { ...x, ...p } : x)))
+
+  /** 분석 시작: 파일마다 따로 읽어서 진행 상황이 하나씩 보이게 (AI 파일은 2개씩 동시에) */
+  const run = async () => {
+    if (!picks.length || running) return
+    setRunning(true); setRows(null); setInfo(''); setBusy('')
+    const got = new Map<string, { rows: ImportRow[]; cats: (string | null)[] }>()
+    let skipped = 0
+    const work = picks.map((p) => async () => {
+      upd(p.key, { state: 'run', msg: undefined })
+      try {
+        if (p.ai) {
+          const r = await extractStatement([p.file], expense, income)
+          got.set(p.key, { rows: r.rows.map(({ category: _c, ...x }) => x), cats: r.rows.map((x) => x.category) })
+          upd(p.key, { state: 'ok', count: r.rows.length, msg: !r.rows.length ? r.note || '거래 없음' : undefined })
+        } else {
+          const r = await parseStatement(p.file)
+          skipped += r.skipped
+          got.set(p.key, { rows: r.rows, cats: r.rows.map(() => null) })
+          upd(p.key, { state: 'ok', count: r.rows.length })
+        }
+      } catch (e) {
+        upd(p.key, { state: 'err', msg: e instanceof Error ? e.message : String(e) })
+      }
+    })
+    setStage('파일 읽는 중')
+    const queue = [...work]
+    await Promise.all([0, 1].map(async () => { while (queue.length) await queue.shift()!() }))
+
     try {
-      const parsed: ImportRow[] = [], aiCats: (string | null)[] = [], notes: string[] = []
-      let skipped = 0
-      // 엑셀·CSV: 파일마다 읽어서 합침
-      for (const f of files.filter((x) => !isDocFile(x))) {
-        const r = await parseStatement(f)
-        parsed.push(...r.rows); aiCats.push(...r.rows.map(() => null)); skipped += r.skipped
-        notes.push(`${f.name}: ${r.rows.length}건`)
-      }
-      // PDF·사진: 4개씩 나눠 AI로 읽음 (한 번에 보내는 크기 제한)
-      for (let i = 0; i < docs.length; i += 4) {
-        const part = docs.slice(i, i + 4)
-        if (docs.length > 4) setBusy(`📄 AI가 파일을 읽는 중… ${Math.min(i + 4, docs.length)}/${docs.length}`)
-        const r = await extractStatement(part, expense, income)
-        parsed.push(...r.rows.map(({ category: _c, ...x }) => x)); aiCats.push(...r.rows.map((x) => x.category))
-        notes.push(`${part.length === 1 ? part[0].name : `파일 ${part.length}개`}: ${r.rows.length}건${!r.rows.length && r.note ? ` (${r.note})` : ''}`)
-      }
-      const columns = notes.join(' · ')
-      const order = parsed.map((_, i) => i).sort((a, b) => parsed[a].date.localeCompare(parsed[b].date))
+      const parsed: ImportRow[] = [], aiCats: (string | null)[] = []
+      for (const p of picks) { const g = got.get(p.key); if (g) { parsed.push(...g.rows); aiCats.push(...g.cats) } }
+      if (!parsed.length) throw new Error('읽을 수 있는 거래가 없어요.')
+      setStage('이미 있는 내역 확인')
+      const order = parsed.map((_, i) => i).sort((x, y) => parsed[x].date.localeCompare(parsed[y].date))
       const sortedRows = order.map((i) => parsed[i]), sortedCats = order.map((i) => aiCats[i])
-      if (!sortedRows.length) throw new Error(`읽을 수 있는 거래가 없어요. ${columns}`)
-      // 이미 있는 내역(같은 날짜·금액·내용)은 빼기
       const dates = sortedRows.map((r) => r.date)
       const { data: have } = await supabase.from('ledger_entries').select('date,amount,memo').eq('family_id', family.id).gte('date', dates[0]).lte('date', dates[dates.length - 1])
       const seen = new Set((have ?? []).map((h) => `${h.date}|${h.amount}|${h.memo ?? ''}`))
@@ -379,27 +405,31 @@ function ImportModal({ owners, expense, income, defaultOwner, onClose, onDone }:
         const cats = r.kind === 'expense' ? expense : income
         return { ...r, category: sortedCats[i] ?? ruleCategory(r.memo, r.kind, cats) ?? cats[cats.length - 1] ?? '', keep: !dup, dup }
       })
-      setRows(list)
-      setInfo(`${list.length}건 읽음 (${columns})${skipped ? ` · 건너뜀 ${skipped}줄` : ''}`)
       // 엑셀·CSV에서 온 줄만 AI로 항목 고르기 (PDF·사진은 이미 골라 옴)
       const need = list.map((_, i) => (sortedCats[i] ? -1 : i)).filter((i) => i >= 0)
-      if (!need.length) { setBusy('날짜·금액이 맞는지 한 번 확인하고 저장하세요.'); return }
-      setBusy('AI가 항목을 고르는 중…')
-      const { data, error } = await supabase.functions.invoke('categorize-ledger', {
-        body: { items: need.map((i) => ({ text: list[i].memo, amount: list[i].amount, kind: list[i].kind })), expense, income },
-      })
-      if (!error && Array.isArray(data?.cats)) {
-        list = [...list]
-        need.forEach((idx, j) => {
-          const c = data.cats[j], r = list[idx]
-          if (c && (r.kind === 'expense' ? expense : income).includes(c)) list[idx] = { ...r, category: c }
+      if (need.length) {
+        setStage(`AI가 항목 고르는 중 (${need.length}건)`)
+        const { data, error } = await supabase.functions.invoke('categorize-ledger', {
+          body: { items: need.map((i) => ({ text: list[i].memo, amount: list[i].amount, kind: list[i].kind })), expense, income },
         })
-        setRows(list); setBusy('')
-      } else setBusy('AI 분류를 못 해서 가맹점 이름으로 대략 나눴어요. 필요하면 고쳐주세요.')
+        if (!error && Array.isArray(data?.cats)) {
+          list = [...list]
+          need.forEach((idx, j) => {
+            const c = data.cats[j], r = list[idx]
+            if (c && (r.kind === 'expense' ? expense : income).includes(c)) list[idx] = { ...r, category: c }
+          })
+        } else setBusy('AI 분류를 못 해서 가맹점 이름으로 대략 나눴어요. 필요하면 고쳐주세요.')
+      }
+      setRows(list)
+      const dupN = list.filter((r) => r.dup).length
+      setInfo(`${list.length}건 읽음${dupN ? ` · 겹치는 ${dupN}건은 체크 해제` : ''}${skipped ? ` · 건너뜀 ${skipped}줄` : ''}. 날짜·금액을 확인하고 저장하세요.`)
     } catch (e) {
-      setBusy(''); setInfo(e instanceof Error ? e.message : String(e)); setRows(null)
-    }
+      setInfo(e instanceof Error ? e.message : String(e))
+    } finally { setRunning(false); setStage('') }
   }
+  const doneN = picks.filter((p) => p.state === 'ok' || p.state === 'err').length
+  const pct = picks.length ? Math.round(((doneN + (stage && doneN === picks.length ? 0.5 : 0)) / (picks.length + 0.5)) * 100) : 0
+
   const save = async () => {
     if (!rows) return
     const pick = rows.filter((r) => r.keep)
@@ -419,8 +449,36 @@ function ImportModal({ owners, expense, income, defaultOwner, onClose, onDone }:
       <p className="hint">카드사·은행에서 받은 엑셀(.xlsx, .xls)·CSV, 명세서 PDF, 영수증·결제내역 사진이나 캡처를 올리세요. 여러 파일을 섞어서 한 번에 고를 수 있어요(최대 20개). 날짜·금액·내용을 찾아 항목까지 자동으로 나눠요.</p>
       <div className="row">
         <Field label="누구 내역인가요?"><select value={owner} onChange={(e) => setOwner(e.target.value)}>{owners.map((x) => <option key={x}>{x}</option>)}</select></Field>
-        <Field label="파일"><input type="file" multiple accept=".xlsx,.xls,.csv,.txt,.pdf,application/pdf,image/*" onChange={(e) => { onFiles(e.target.files); e.target.value = '' }} /></Field>
+        <Field label="파일">
+          <label className="file-add">＋ 파일 고르기<input type="file" multiple hidden accept=".xlsx,.xls,.csv,.txt,.pdf,application/pdf,image/*" onChange={(e) => { addFiles(e.target.files); e.target.value = '' }} /></label>
+        </Field>
       </div>
+      {!!picks.length && (
+        <div className="pick-list">
+          {picks.map((p) => (
+            <div key={p.key} className={`pick ${p.state}`}>
+              <span className="pick-icon">{p.ai ? (/\.pdf$/i.test(p.file.name) || p.file.type === 'application/pdf' ? '📄' : '🖼️') : '📊'}</span>
+              <span className="pick-name">{p.file.name}<small className="hint"> {(p.file.size / 1024 / 1024).toFixed(1)}MB{p.ai ? ' · AI로 읽기' : ''}</small>
+                {p.msg && <small className={p.state === 'err' ? 'pick-err' : 'hint'}>{p.msg}</small>}</span>
+              <span className="pick-state">
+                {p.state === 'wait' && (running ? '대기' : <button className="ghost" onClick={() => setPicks(picks.filter((x) => x.key !== p.key))} aria-label="빼기">✕</button>)}
+                {p.state === 'run' && <span className="spin" aria-label="읽는 중" />}
+                {p.state === 'ok' && `✅ ${p.count}건`}
+                {p.state === 'err' && '⚠️ 실패'}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+      {running && (
+        <div className="progress-box">
+          <div className="bar"><i style={{ width: `${pct}%` }} /></div>
+          <small className="hint">{stage}{doneN < picks.length ? ` · ${doneN}/${picks.length}개 완료` : ''} · {sec}초</small>
+        </div>
+      )}
+      {!!picks.length && !rows && (
+        <button className="import-go" disabled={running} onClick={run}>{running ? '분석 중…' : `${picks.length}개 파일 가져오기·분석`}</button>
+      )}
       {info && <p className="hint">{info}</p>}
       {busy && <p className="hint">{busy}</p>}
       {rows && (
