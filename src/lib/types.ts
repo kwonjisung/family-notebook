@@ -6,7 +6,12 @@ export type Person = {
   birthday: string | null; birthday_lunar: boolean; blood_type: string | null
   phone: string | null; health_notes: string | null; notes: string | null; photo_id: string | null
 }
-export type Anniversary = { id: string; family_id: string; title: string; date: string; yearly: boolean }
+export type Anniversary = { id: string; family_id: string; title: string; date: string; yearly: boolean; show_years?: boolean }
+/** "결혼기념일 10주년" (show_years가 켜져 있고 1년 이상 지났을 때만) */
+export const annivTitle = (a: Anniversary, date: string) => {
+  const n = Number(date.slice(0, 4)) - Number(a.date.slice(0, 4))
+  return a.show_years && n > 0 ? `${a.title} ${n}주년` : a.title
+}
 
 export type PhotoRef = {
   id: string; family_id: string; google_media_id: string | null; taken_at: string | null

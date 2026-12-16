@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useFamily, useRows } from '../lib/app'
 import { fmt, today } from '../lib/dates'
-import type { Anniversary, EventKind, FamilyEvent, Person, Trip, TripItem } from '../lib/types'
+import { annivTitle, type Anniversary, type EventKind, type FamilyEvent, type Person, type Trip, type TripItem } from '../lib/types'
 import { Field, Modal, PageHeader, clean } from '../components/ui'
 
 export type DraftKind = EventKind | 'trip'
@@ -55,7 +55,7 @@ export function useCalendarItems() {
     for (const p of people) if (p.birthday) for (const d of yearly(p.birthday))
       out.push({ key: `p${p.id}${d}`, date: d, title: `${p.name} 생일${p.birthday_lunar ? '(음력)' : ''}`, icon: '🎂', link: '/people' })
     for (const a of annivs) for (const d of a.yearly ? yearly(a.date) : [a.date].filter((d) => d >= from && d <= to))
-      out.push({ key: `a${a.id}${d}`, date: d, title: a.title, icon: '💝', link: '/people' })
+      out.push({ key: `a${a.id}${d}`, date: d, title: annivTitle(a, d), icon: '💝', link: '/people' })
     for (const t of trips) if (t.start_date) for (const d of eachDay(t.start_date, t.end_date ?? t.start_date))
       if (d >= from && d <= to) out.push({ key: `t${t.id}${d}`, date: d, title: t.title, icon: '✈️', trip: t })
     // 여행 안의 세부 일정(일정·숙소·교통)도 해당 날짜에 표시

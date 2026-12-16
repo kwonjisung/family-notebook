@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { useFamily, useRows } from '../lib/app'
 import { age, fmt } from '../lib/dates'
-import type { Anniversary, Person } from '../lib/types'
+import { annivTitle, type Anniversary, type Person } from '../lib/types'
 import { Empty, Field, Modal, PageHeader, clean } from '../components/ui'
 import { PhotoField, PhotoStrip } from '../components/Photos'
 
@@ -13,7 +13,7 @@ export default function People() {
   const { rows, reload } = useRows<Person>('people', { order: 'birthday', ascending: true })
   const annivs = useRows<Anniversary>('anniversaries', { order: 'date', ascending: true })
   const [edit, setEdit] = useState<(typeof blank & { id?: string }) | null>(null)
-  const [anniv, setAnniv] = useState<{ id?: string; title: string; date: string; yearly: boolean } | null>(null)
+  const [anniv, setAnniv] = useState<{ id?: string; title: string; date: string; yearly: boolean; show_years: boolean } | null>(null)
 
   const save = async () => {
     if (!edit) return
@@ -55,10 +55,10 @@ export default function People() {
         ))}
       </div>
 
-      <PageHeader title="기념일" action={<button className="secondary" onClick={() => setAnniv({ title: '', date: '', yearly: true })}>+ 기념일</button>} />
+      <PageHeader title="기념일" action={<button className="secondary" onClick={() => setAnniv({ title: '', date: '', yearly: true, show_years: false })}>+ 기념일</button>} />
       <ul className="list card">
         {annivs.rows.map((a) => (
-          <li key={a.id} onClick={() => setAnniv(a)}><span>{a.title}</span><span className="hint">{fmt(a.date)}{a.yearly ? ' · 매년' : ''}</span></li>
+          <li key={a.id} onClick={() => setAnniv({ id: a.id, title: a.title, date: a.date, yearly: a.yearly, show_years: !!a.show_years })}><span>{a.title}</span><span className="hint">{fmt(a.date)}{a.yearly ? ' · 매년' : ''}{a.yearly && a.show_years ? ` · 올해 ${new Date().getFullYear() - Number(a.date.slice(0, 4))}주년` : ''}</span></li>
         ))}
         {!annivs.rows.length && <li className="hint">결혼기념일, 제사, 이사한 날 등을 기록해두세요.</li>}
       </ul>
@@ -92,6 +92,7 @@ export default function People() {
           <Field label="이름"><input value={anniv.title} onChange={(e) => setAnniv({ ...anniv, title: e.target.value })} /></Field>
           <Field label="날짜"><input type="date" value={anniv.date} onChange={(e) => setAnniv({ ...anniv, date: e.target.value })} /></Field>
           <label className="check"><input type="checkbox" checked={anniv.yearly} onChange={(e) => setAnniv({ ...anniv, yearly: e.target.checked })} /> 매년 반복</label>
+          {anniv.yearly && <label className="check"><input type="checkbox" checked={anniv.show_years} onChange={(e) => setAnniv({ ...anniv, show_years: e.target.checked })} /> 달력에 "N주년"으로 표시{anniv.date && anniv.show_years ? <small className="hint"> (예: {annivTitle({ ...anniv, id: '', family_id: '' }, `${new Date().getFullYear() + (`${new Date().getFullYear()}${anniv.date.slice(4)}` < new Date().toISOString().slice(0, 10) ? 1 : 0)}${anniv.date.slice(4)}`)})</small> : null}</label>}
           <div className="actions">
             {anniv.id && <button className="danger" onClick={async () => { await supabase.from('anniversaries').delete().eq('id', anniv.id!); setAnniv(null); annivs.reload() }}>삭제</button>}
             <button disabled={!anniv.title || !anniv.date} onClick={saveAnniv}>저장</button>
