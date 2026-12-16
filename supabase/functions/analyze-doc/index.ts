@@ -85,12 +85,17 @@ Deno.serve(async (req) => {
     // JSON 스키마 강제 → 지원하지 않는 형식이면 JSON 출력만 요청하고 다시 시도
     let res = await call({ responseMimeType: 'application/json', responseJsonSchema: SCHEMA })
     if (res.status === 400) res = await call({ responseMimeType: 'application/json' })
+    // Gemini가 잠깐 바쁠 때(503·500) 두 번까지 다시 시도
+    for (let i = 0; i < 2 && (res.status === 503 || res.status === 500); i++) {
+      await new Promise((r) => setTimeout(r, 1500 * (i + 1)))
+      res = await call({ responseMimeType: 'application/json', responseJsonSchema: SCHEMA })
+    }
     if (res.status === 400 || res.status === 403) {
       const t = await res.text()
       return json({ error: t.includes('API key') ? 'Gemini API 키가 올바르지 않습니다' : `분석 요청 오류: ${t.slice(0, 200)}` }, 500)
     }
     if (res.status === 429) return json({ error: '무료 사용량을 넘었거나 요청이 많습니다. 잠시 후 다시 시도해주세요' }, 429)
-    if (!res.ok) return json({ error: `분석 서버 오류 (${res.status})` }, 502)
+    if (!res.ok) return json({ error: res.status === 503 ? 'Gemini 서버가 잠깐 바빠요. 조금 뒤 다시 눌러주세요' : `분석 서버 오류 (${res.status})` }, 502)
 
     const data = await res.json()
     const cand = data.candidates?.[0]

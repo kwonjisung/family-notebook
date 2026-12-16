@@ -39,9 +39,14 @@ Deno.serve(async (req) => {
     })
     let res = await call({ responseMimeType: 'application/json', responseJsonSchema: schema })
     if (res.status === 400) res = await call({ responseMimeType: 'application/json' })
+    // Gemini가 잠깐 바쁠 때(503·500) 두 번까지 다시 시도
+    for (let i = 0; i < 2 && (res.status === 503 || res.status === 500); i++) {
+      await new Promise((r) => setTimeout(r, 1500 * (i + 1)))
+      res = await call({ responseMimeType: 'application/json', responseJsonSchema: schema })
+    }
     if (res.status === 400 || res.status === 403) return json({ error: 'Gemini API 키를 확인해주세요' }, 500)
     if (res.status === 429) return json({ error: '요청이 많습니다. 잠시 후 다시 시도해주세요' }, 429)
-    if (!res.ok) return json({ error: `분류 서버 오류 (${res.status})` }, 502)
+    if (!res.ok) return json({ error: res.status === 503 ? 'Gemini 서버가 잠깐 바빠요. 조금 뒤 다시 시도해주세요' : `분류 서버 오류 (${res.status})` }, 502)
     const data = await res.json()
     const text: string = (data.candidates?.[0]?.content?.parts ?? []).filter((p: { text?: string; thought?: boolean }) => p.text && !p.thought).map((p: { text: string }) => p.text).join('')
     const r = JSON.parse(text.replace(/^```(?:json)?\s*|\s*```$/g, '').trim())
