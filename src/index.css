@@ -439,3 +439,7 @@ a.widget:hover { border-color: rgba(255,255,255,.28); }
 .progress-box .bar { height: 8px; border-radius: 999px; background: var(--track); overflow: hidden; margin-bottom: 4px; }
 .progress-box .bar i { display: block; height: 100%; background: var(--accent); border-radius: 999px; transition: width .4s; }
 .import-go { width: 100%; padding: 12px; margin-bottom: 8px; }
+.card-ask { border: 1px solid var(--accent); border-radius: 16px; padding: 12px; margin: 8px 0 12px; display: flex; flex-direction: column; gap: 10px; background: var(--hi); }
+.card-ask-row { display: flex; flex-direction: column; gap: 6px; }
+.card-tag { display: block; }
+.card-sum li { display: flex; justify-content: space-between; }

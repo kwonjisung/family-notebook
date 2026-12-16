@@ -3,8 +3,8 @@ import { supabase } from '../lib/supabase'
 import { useFamily } from '../lib/app'
 import { today } from '../lib/dates'
 import {
-  DEFAULT_EXPENSE, DEFAULT_INCOME, DEFAULT_OWNERS, METHODS, type ImportRow, type LedgerEntry, type LedgerKind,
-  type LedgerMonth, type LedgerOption, type MonthSummary, man, monthEnd, parseStatement, extractStatement, isDocFile, ruleCategory, shiftMonth, summarize, won,
+  DEFAULT_EXPENSE, DEFAULT_INCOME, DEFAULT_OWNERS, METHODS, CARD_TYPES, cardLabel, type ImportRow, type LedgerEntry, type LedgerKind,
+  type LedgerMonth, type LedgerOption, type MonthSummary, man, monthEnd, matchCard, parseStatement, extractStatement, isDocFile, ruleCategory, shiftMonth, summarize, won,
 } from '../lib/ledger'
 import { Empty, Field, Modal, PageHeader } from '../components/ui'
 
@@ -27,7 +27,7 @@ function useOptions() {
   }, [family.id])
   useEffect(() => { load() }, [load])
   const of = (k: LedgerOption['kind']) => opts.filter((o) => o.kind === k).sort((a, b) => a.sort - b.sort)
-  return { opts, expense: of('expense'), income: of('income'), owners: of('owner'), reload: load }
+  return { opts, expense: of('expense'), income: of('income'), owners: of('owner'), cards: of('card'), reload: load }
 }
 
 async function loadMonth(familyId: string, m: string) {
@@ -66,13 +66,21 @@ export default function LedgerPage() {
   const s = summarize(view)
   const ps = summarize(filt(prevRows))
   const budgets = Object.fromEntries(o.expense.map((e) => [e.name, e.budget ?? 0]))
+  const cardRows = Object.entries(view.filter((r) => r.kind === 'expense').reduce<Record<string, number>>((m, r) => {
+    const k = r.method || '미지정'; m[k] = (m[k] ?? 0) + r.amount; return m
+  }, {})).sort((a, b) => b[1] - a[1])
   const budgetTotal = o.expense.reduce((t, e) => t + (e.budget ?? 0), 0)
 
   const newDraft = (kind: LedgerKind): Draft => ({
     date: month === today().slice(0, 7) ? today() : `${month}-01`, kind, amount: '',
     category: kind === 'expense' ? o.expense[0]?.name ?? '' : o.income[0]?.name ?? '',
-    owner: owner !== '전체' ? owner : o.owners[0]?.name ?? '', method: kind === 'expense' ? '카드' : '계좌', memo: '', fixed: false,
+    owner: owner !== '전체' ? owner : o.owners[0]?.name ?? '', method: kind === 'expense' ? defaultCard(owner !== '전체' ? owner : o.owners[0]?.name ?? '') : '계좌', memo: '', fixed: false,
   })
+  /** 그 사람의 첫 신용·체크카드, 없으면 '카드' */
+  function defaultCard(who: string) {
+    return (o.cards.find((c) => c.owner === who && c.card_type !== '계좌') ?? o.cards.find((c) => c.card_type !== '계좌'))?.name ?? '카드'
+  }
+  const methodNames = [...o.cards.map((c) => c.name), ...METHODS.filter((m) => !o.cards.some((c) => c.name === m))]
 
   const save = async () => {
     if (!edit) return
@@ -117,7 +125,7 @@ export default function LedgerPage() {
 
   return (
     <div className="ledger">
-      <PageHeader title="💰 가계부" action={<button className="ghost" onClick={() => setSetup(true)}>항목·사람</button>} />
+      <PageHeader title="💰 가계부" action={<button className="ghost" onClick={() => setSetup(true)}>항목·사람·카드</button>} />
       <div className="month-nav">
         <button className="ghost" aria-label="이전 달" onClick={() => setMonth(shiftMonth(month, -1))}>‹</button>
         <b>{label(month)}</b>
@@ -167,6 +175,15 @@ export default function LedgerPage() {
               )
             })}
           </div>
+        </div>
+      )}
+
+      {cardRows.length > 1 && (
+        <div className="card">
+          <h3 className="home-title">카드별 지출</h3>
+          <ul className="list card-sum">
+            {cardRows.map(([m, v]) => <li key={m}><span>💳 {m}</span><span className="num">{won(v)}</span></li>)}
+          </ul>
         </div>
       )}
 
@@ -231,7 +248,7 @@ export default function LedgerPage() {
             <Field label="누구"><select value={edit.owner} onChange={(e) => setEdit({ ...edit, owner: e.target.value })}>{o.owners.map((x) => <option key={x.id}>{x.name}</option>)}</select></Field>
           </div>
           <div className="row">
-            <Field label="결제수단"><select value={edit.method} onChange={(e) => setEdit({ ...edit, method: e.target.value })}><option value="">-</option>{METHODS.map((m) => <option key={m}>{m}</option>)}</select></Field>
+            <Field label="결제수단"><select value={edit.method} onChange={(e) => setEdit({ ...edit, method: e.target.value })}><option value="">-</option>{[...methodNames, ...(edit.method && !methodNames.includes(edit.method) ? [edit.method] : [])].map((m) => <option key={m}>{m}</option>)}</select></Field>
             <label className="check"><input type="checkbox" checked={edit.fixed} onChange={(e) => setEdit({ ...edit, fixed: e.target.checked })} /> 매달 고정</label>
           </div>
           <div className="row">
@@ -241,7 +258,7 @@ export default function LedgerPage() {
         </Modal>
       )}
 
-      {importing && <ImportModal owners={o.owners.map((x) => x.name)} expense={o.expense.map((x) => x.name)} income={o.income.map((x) => x.name)} defaultOwner={owner !== '전체' ? owner : o.owners[0]?.name ?? ''} onClose={() => setImporting(false)} onDone={(m) => { setImporting(false); if (m) setMonth(m); reload() }} />}
+      {importing && <ImportModal owners={o.owners.map((x) => x.name)} expense={o.expense.map((x) => x.name)} income={o.income.map((x) => x.name)} cards={o.cards} onCardsChanged={o.reload} defaultOwner={owner !== '전체' ? owner : o.owners[0]?.name ?? ''} onClose={() => setImporting(false)} onDone={(m) => { setImporting(false); if (m) setMonth(m); reload() }} />}
       {settle && <SettleModal month={month} rec={rec} cur={summarize(rows)} prev={summarize(prevRows)} budgets={budgets} onClose={() => setSettle(false)} onDone={() => { setSettle(false); reload() }} />}
       {setup && <OptionsModal opts={o.opts} onClose={() => { setSetup(false); o.reload() }} />}
     </div>
@@ -331,12 +348,47 @@ function SettleModal({ month, rec, cur, prev, budgets, onClose, onDone }: {
 }
 const sign = (d: number) => (d === 0 ? '0' : `${d > 0 ? '+' : '−'}${man(Math.abs(d))}`)
 
-function ImportModal({ owners, expense, income, defaultOwner, onClose, onDone }: {
-  owners: string[]; expense: string[]; income: string[]; defaultOwner: string; onClose: () => void; onDone: (month?: string) => void
+type CardAsk = { raw: string; n: number; pick: string; name: string; type: string; owner: string }
+const NEW_CARD = '__new__'
+
+function ImportModal({ owners, expense, income, cards, defaultOwner, onCardsChanged, onClose, onDone }: {
+  owners: string[]; expense: string[]; income: string[]; cards: LedgerOption[]; defaultOwner: string
+  onCardsChanged: () => void; onClose: () => void; onDone: (month?: string) => void
 }) {
   const family = useFamily()
   const [owner, setOwner] = useState(defaultOwner)
-  const [rows, setRows] = useState<(ImportRow & { category: string; keep: boolean; dup: boolean })[] | null>(null)
+  const [rows, setRows] = useState<(ImportRow & { category: string; keep: boolean; dup: boolean; rowOwner?: string })[] | null>(null)
+  const [asks, setAsks] = useState<CardAsk[]>([])
+  const [knownCards, setKnownCards] = useState(cards)
+
+  /** 카드 표시를 등록된 카드 이름·주인으로 바꿔 줌 */
+  const applyCards = <T extends ImportRow & { rowOwner?: string }>(list: T[], cs: LedgerOption[]): T[] => list.map((r) => {
+    const c = matchCard(r.card, cs)
+    return c ? { ...r, method: c.name, rowOwner: c.owner || undefined } : r
+  })
+
+  /** 처음 보는 카드 표시 → 어떤 카드인지 답을 저장(기억)하고 내역에 반영 */
+  const saveAsks = async () => {
+    let cs = [...knownCards]
+    for (const a of asks) {
+      if (a.pick === NEW_CARD) {
+        if (!a.name.trim()) return alert(`"${a.raw}" 카드 이름을 적어주세요.`)
+        const last4 = a.raw.match(/\d{3,4}(?!.*\d)/)?.[0] ?? null
+        const { data, error } = await supabase.from('ledger_options').insert({
+          family_id: family.id, kind: 'card', name: a.name.trim(), card_type: a.type, owner: a.owner || null, last4, aliases: [a.raw], sort: cs.length,
+        }).select().single()
+        if (error) return alert(error.message.includes('duplicate') ? `"${a.name}" 카드가 이미 있어요. 목록에서 고르세요.` : error.message)
+        cs.push(data as LedgerOption)
+      } else if (a.pick) {
+        const c = cs.find((x) => x.id === a.pick)!
+        const aliases = [...new Set([...(c.aliases ?? []), a.raw])]
+        await supabase.from('ledger_options').update({ aliases }).eq('id', c.id)
+        cs = cs.map((x) => (x.id === c.id ? { ...x, aliases } : x))
+      }
+    }
+    setKnownCards(cs); setAsks([]); onCardsChanged()
+    setRows((rs) => rs && applyCards(rs, cs))
+  }
   const [info, setInfo] = useState('')
   const [busy, setBusy] = useState('')
 
@@ -369,7 +421,7 @@ function ImportModal({ owners, expense, income, defaultOwner, onClose, onDone }:
       upd(p.key, { state: 'run', msg: undefined })
       try {
         if (p.ai) {
-          const r = await extractStatement([p.file], expense, income)
+          const r = await extractStatement([p.file], expense, income, knownCards.map((c) => c.name))
           got.set(p.key, { rows: r.rows.map(({ category: _c, ...x }) => x), cats: r.rows.map((x) => x.category) })
           upd(p.key, { state: 'ok', count: r.rows.length, msg: !r.rows.length ? r.note || '거래 없음' : undefined })
         } else {
@@ -405,6 +457,11 @@ function ImportModal({ owners, expense, income, defaultOwner, onClose, onDone }:
         const cats = r.kind === 'expense' ? expense : income
         return { ...r, category: sortedCats[i] ?? ruleCategory(r.memo, r.kind, cats) ?? cats[cats.length - 1] ?? '', keep: !dup, dup }
       })
+      list = applyCards(list, knownCards)
+      // 처음 보는 카드 표시는 한 번만 물어봄 (답은 카드에 기억)
+      const unknown = new Map<string, number>()
+      for (const r of list) if (r.card && !matchCard(r.card, knownCards)) unknown.set(r.card, (unknown.get(r.card) ?? 0) + 1)
+      setAsks([...unknown].map(([raw, n]) => ({ raw, n, pick: '', name: '', type: '신용', owner: /가족/.test(raw) ? '' : owner })))
       // 엑셀·CSV에서 온 줄만 AI로 항목 고르기 (PDF·사진은 이미 골라 옴)
       const need = list.map((_, i) => (sortedCats[i] ? -1 : i)).filter((i) => i >= 0)
       if (need.length) {
@@ -435,7 +492,7 @@ function ImportModal({ owners, expense, income, defaultOwner, onClose, onDone }:
     const pick = rows.filter((r) => r.keep)
     if (!pick.length) return alert('저장할 내역이 없어요.')
     const { error } = await supabase.from('ledger_entries').insert(pick.map((r) => ({
-      family_id: family.id, date: r.date, kind: r.kind, amount: r.amount, category: r.category || null, owner, method: r.method, memo: r.memo || null, source: 'import',
+      family_id: family.id, date: r.date, kind: r.kind, amount: r.amount, category: r.category || null, owner: r.rowOwner || owner, method: r.method, memo: r.memo || null, source: 'import',
     })))
     if (error) return alert(error.message)
     const months = pick.map((r) => r.date.slice(0, 7)).sort()
@@ -448,7 +505,7 @@ function ImportModal({ owners, expense, income, defaultOwner, onClose, onDone }:
     <Modal title="카드·은행 내역 가져오기" onClose={onClose}>
       <p className="hint">카드사·은행에서 받은 엑셀(.xlsx, .xls)·CSV, 명세서 PDF, 영수증·결제내역 사진이나 캡처를 올리세요. 여러 파일을 섞어서 한 번에 고를 수 있어요(최대 20개). 날짜·금액·내용을 찾아 항목까지 자동으로 나눠요.</p>
       <div className="row">
-        <Field label="누구 내역인가요?"><select value={owner} onChange={(e) => setOwner(e.target.value)}>{owners.map((x) => <option key={x}>{x}</option>)}</select></Field>
+        <Field label="누구 내역인가요? (카드 주인이 정해진 건 자동)"><select value={owner} onChange={(e) => setOwner(e.target.value)}>{owners.map((x) => <option key={x}>{x}</option>)}</select></Field>
         <Field label="파일">
           <label className="file-add">＋ 파일 고르기<input type="file" multiple hidden accept=".xlsx,.xls,.csv,.txt,.pdf,application/pdf,image/*" onChange={(e) => { addFiles(e.target.files); e.target.value = '' }} /></label>
         </Field>
@@ -481,6 +538,33 @@ function ImportModal({ owners, expense, income, defaultOwner, onClose, onDone }:
       )}
       {info && <p className="hint">{info}</p>}
       {busy && <p className="hint">{busy}</p>}
+      {rows && asks.length > 0 && (
+        <div className="card-ask">
+          <b>💳 처음 보는 카드가 있어요</b>
+          <small className="hint">한 번 알려주면 기억해서 다음부터는 묻지 않아요.</small>
+          {asks.map((a, i) => {
+            const up = (p: Partial<CardAsk>) => setAsks(asks.map((x, j) => (j === i ? { ...x, ...p } : x)))
+            return (
+              <div key={a.raw} className="card-ask-row">
+                <div><b>"{a.raw}"</b> <small className="hint">{a.n}건</small></div>
+                <select value={a.pick} onChange={(e) => up({ pick: e.target.value })}>
+                  <option value="">어떤 카드인가요?</option>
+                  {knownCards.map((c) => <option key={c.id} value={c.id}>{cardLabel(c)}{c.owner ? ` · ${c.owner}` : ''}</option>)}
+                  <option value={NEW_CARD}>+ 새 카드로 등록</option>
+                </select>
+                {a.pick === NEW_CARD && (
+                  <div className="row">
+                    <input placeholder="카드 이름 (예: 신한 딥드림)" value={a.name} onChange={(e) => up({ name: e.target.value })} />
+                    <select value={a.type} onChange={(e) => up({ type: e.target.value })}>{CARD_TYPES.map((t) => <option key={t}>{t}</option>)}</select>
+                    <select value={a.owner} onChange={(e) => up({ owner: e.target.value })}><option value="">누구 카드?</option>{owners.map((x) => <option key={x}>{x}</option>)}</select>
+                  </div>
+                )}
+              </div>
+            )
+          })}
+          <button disabled={asks.some((a) => !a.pick)} onClick={saveAsks}>카드 기억하고 적용</button>
+        </div>
+      )}
       {rows && (
         <>
           <div className="table-wrap import-table">
@@ -491,7 +575,7 @@ function ImportModal({ owners, expense, income, defaultOwner, onClose, onDone }:
                   <tr key={i} className={r.keep ? '' : 'off'}>
                     <td><input type="checkbox" checked={r.keep} onChange={(e) => set(i, { keep: e.target.checked })} aria-label="가져오기" /></td>
                     <td>{r.date.slice(5)}</td>
-                    <td className="memo">{r.memo}{r.dup && <small className="hint"> (이미 있음)</small>}</td>
+                    <td className="memo">{r.memo}{r.dup && <small className="hint"> (이미 있음)</small>}{(r.method || r.card) && <small className="hint card-tag"> {r.method && r.method !== '카드' && r.method !== '계좌' ? `💳 ${r.method}` : r.card ?? r.method}{r.rowOwner ? ` · ${r.rowOwner}` : ''}</small>}</td>
                     <td><select value={r.category} onChange={(e) => set(i, { category: e.target.value })}>{(r.kind === 'expense' ? expense : income).map((c) => <option key={c}>{c}</option>)}</select></td>
                     <td className={r.kind === 'income' ? 'inc' : ''}>{r.kind === 'income' ? '+' : ''}{r.amount.toLocaleString('ko-KR')}</td>
                   </tr>
@@ -499,7 +583,7 @@ function ImportModal({ owners, expense, income, defaultOwner, onClose, onDone }:
               </tbody>
             </table>
           </div>
-          <button onClick={save}>{kept.length}건 저장</button>
+          <button disabled={asks.length > 0} onClick={save}>{asks.length ? '위에서 카드를 먼저 알려주세요' : `${kept.length}건 저장`}</button>
         </>
       )}
     </Modal>
@@ -509,14 +593,19 @@ function ImportModal({ owners, expense, income, defaultOwner, onClose, onDone }:
 function OptionsModal({ opts, onClose }: { opts: LedgerOption[]; onClose: () => void }) {
   const family = useFamily()
   const [list, setList] = useState(opts)
+  const [cType, setCType] = useState('신용')
+  const [cOwner, setCOwner] = useState('')
+  const [cLast4, setCLast4] = useState('')
+  const ownerNames = list.filter((x) => x.kind === 'owner').map((x) => x.name)
   const [tab, setTab] = useState<LedgerOption['kind']>('expense')
   const [name, setName] = useState('')
   const cur = list.filter((x) => x.kind === tab).sort((a, b) => a.sort - b.sort)
   const add = async () => {
     if (!name.trim()) return
-    const { data, error } = await supabase.from('ledger_options').insert({ family_id: family.id, kind: tab, name: name.trim(), sort: cur.length }).select().single()
+    const extra = tab === 'card' ? { card_type: cType, owner: cOwner || null, last4: cLast4.replace(/\D/g, '').slice(-4) || null } : {}
+    const { data, error } = await supabase.from('ledger_options').insert({ family_id: family.id, kind: tab, name: name.trim(), sort: cur.length, ...extra }).select().single()
     if (error) return alert(error.message.includes('duplicate') ? '이미 있어요.' : error.message)
-    setList([...list, data as LedgerOption]); setName('')
+    setList([...list, data as LedgerOption]); setName(''); setCLast4('')
   }
   const del = async (x: LedgerOption) => {
     if (!confirm(`"${x.name}"을(를) 지울까요? 이미 넣은 내역은 그대로 남아요.`)) return
@@ -528,17 +617,19 @@ function OptionsModal({ opts, onClose }: { opts: LedgerOption[]; onClose: () => 
     setList(list.map((y) => (y.id === x.id ? { ...y, budget: b } : y)))
   }
   return (
-    <Modal title="항목·사람 설정" onClose={onClose}>
+    <Modal title="항목·사람·카드 설정" onClose={onClose}>
       <div className="seg kind">
         <button className={tab === 'expense' ? 'on' : ''} onClick={() => setTab('expense')}>지출 항목</button>
         <button className={tab === 'income' ? 'on' : ''} onClick={() => setTab('income')}>수입 항목</button>
         <button className={tab === 'owner' ? 'on' : ''} onClick={() => setTab('owner')}>사람</button>
+        <button className={tab === 'card' ? 'on' : ''} onClick={() => setTab('card')}>카드</button>
       </div>
+      {tab === 'card' && <p className="hint">카드·계좌를 등록해 두면 내역마다 어느 카드인지 남고, 파일을 가져올 때 "본인790" 같은 표시를 자동으로 알아봐요. 가져오기 중에 처음 보는 카드를 알려주면 여기에 저절로 추가돼요.</p>}
       {tab === 'expense' && <p className="hint">월 예산을 넣으면 항목별 막대에 예산선이 보이고, 정산 때 초과 항목을 알려줘요.</p>}
       <ul className="list">
         {cur.map((x) => (
           <li key={x.id}>
-            <span>{x.name}</span>
+            <span>{tab === 'card' ? <>{cardLabel(x)}{x.owner && <small className="hint"> · {x.owner}</small>}{!!x.aliases?.length && <small className="hint"><br />파일 표시: {x.aliases.join(', ')}</small>}</> : x.name}</span>
             <span className="row" style={{ alignItems: 'center' }}>
               {tab === 'expense' && <input className="budget-input" inputMode="numeric" placeholder="월 예산" defaultValue={x.budget ? x.budget.toLocaleString('ko-KR') : ''} onBlur={(e) => budget(x, e.target.value)} />}
               <button className="ghost" aria-label="삭제" onClick={() => del(x)}>✕</button>
@@ -547,9 +638,17 @@ function OptionsModal({ opts, onClose }: { opts: LedgerOption[]; onClose: () => 
         ))}
       </ul>
       <div className="row">
-        <Field label="새로 추가"><input value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} /></Field>
-        <button onClick={add}>추가</button>
+        <Field label={tab === 'card' ? '카드 이름' : '새로 추가'}><input value={name} placeholder={tab === 'card' ? '예: 신한 딥드림' : ''} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} /></Field>
+        {tab !== 'card' && <button onClick={add}>추가</button>}
       </div>
+      {tab === 'card' && (
+        <div className="row">
+          <Field label="종류"><select value={cType} onChange={(e) => setCType(e.target.value)}>{CARD_TYPES.map((t) => <option key={t}>{t}</option>)}</select></Field>
+          <Field label="누구 카드"><select value={cOwner} onChange={(e) => setCOwner(e.target.value)}><option value="">-</option>{ownerNames.map((x) => <option key={x}>{x}</option>)}</select></Field>
+          <Field label="끝 4자리"><input inputMode="numeric" value={cLast4} onChange={(e) => setCLast4(e.target.value)} placeholder="선택" /></Field>
+          <button onClick={add}>추가</button>
+        </div>
+      )}
     </Modal>
   )
 }

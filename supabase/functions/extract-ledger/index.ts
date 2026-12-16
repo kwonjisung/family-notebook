@@ -30,6 +30,7 @@ Deno.serve(async (req) => {
 - amount: 원 단위 양의 정수(쉼표·원 표시 없이). 할부는 이번 달 청구 금액이 있으면 그 금액.
 - memo: 가맹점·적요 이름 (40자 이내).
 - method: 카드/계좌/현금 중 알 수 있으면 짧게, 모르면 빈 문자열.
+- card: 그 거래에 찍힌 카드·계좌 표시를 파일에 적힌 그대로 (예: "본인790", "가족123", "신한카드(1234)", "국민 체크 5678"). 없으면 빈 문자열.
 - category: 지출이면 [${expense.join(', ')}] 중 하나, 수입이면 [${income.join(', ')}] 중 하나. 애매하면 "기타".
 영수증 한 장은 합계 금액으로 거래 1건입니다(품목별로 나누지 않음). 합계·소계·이월·한도·포인트 같은 줄은 거래가 아니므로 뺍니다. 파일에 없는 거래는 만들지 않습니다.
 거래가 없으면 rows를 빈 배열로 하고 note에 이유를 씁니다.`
@@ -38,8 +39,8 @@ Deno.serve(async (req) => {
       properties: {
         rows: { type: 'array', items: { type: 'object', properties: {
           date: { type: 'string' }, kind: { type: 'string', enum: ['expense', 'income'] }, amount: { type: 'number' },
-          memo: { type: 'string' }, method: { type: 'string' }, category: { type: 'string' },
-        }, required: ['date', 'kind', 'amount', 'memo', 'method', 'category'] } },
+          memo: { type: 'string' }, method: { type: 'string' }, category: { type: 'string' }, card: { type: 'string' },
+        }, required: ['date', 'kind', 'amount', 'memo', 'method', 'category', 'card'] } },
         note: { type: 'string' },
       },
       required: ['rows', 'note'],
@@ -74,6 +75,7 @@ Deno.serve(async (req) => {
       return {
         date: String(x.date ?? ''), kind, amount: Math.abs(Math.round(Number(x.amount) || 0)),
         memo: String(x.memo ?? '').slice(0, 60), method: String(x.method ?? '') || null,
+        card: String(x.card ?? '').trim().slice(0, 30) || undefined,
         category: cats.includes(String(x.category)) ? String(x.category) : null,
       }
     }).filter((x: { date: string; amount: number }) => /^\d{4}-\d{2}-\d{2}$/.test(x.date) && x.amount > 0)

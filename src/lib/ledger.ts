@@ -6,7 +6,13 @@ export type LedgerEntry = {
   category: string | null; owner: string | null; method: string | null; memo: string | null
   fixed: boolean; source: string
 }
-export type LedgerOption = { id: string; family_id: string; kind: LedgerKind | 'owner'; name: string; budget: number | null; sort: number }
+export type LedgerOption = {
+  id: string; family_id: string; kind: LedgerKind | 'owner' | 'card'; name: string; budget: number | null; sort: number
+  owner?: string | null; card_type?: string | null; last4?: string | null; aliases?: string[]  // 카드일 때만
+}
+export const CARD_TYPES = ['신용', '체크', '계좌']
+/** 카드 표시 이름: "신한 딥드림 (신용 ·1234)" */
+export const cardLabel = (c: LedgerOption) => `${c.name}${c.card_type || c.last4 ? ` (${[c.card_type, c.last4 && `·${c.last4}`].filter(Boolean).join(' ')})` : ''}`
 export type LedgerMonth = {
   id: string; family_id: string; month: string; closed: boolean; rating: number | null
   good: string | null; bad: string | null; next_goal: string | null
@@ -61,7 +67,8 @@ export function ruleCategory(text: string, kind: LedgerKind, allowed: string[]) 
 }
 
 // ---- 파일 읽기 ----
-export type ImportRow = { date: string; kind: LedgerKind; amount: number; memo: string; method: string | null }
+/** card: 파일에 찍힌 카드 표시 그대로 (예: "본인790", "신한카드(1234)") */
+export type ImportRow = { date: string; kind: LedgerKind; amount: number; memo: string; method: string | null; card?: string }
 
 const H_DATE = /(거래|이용|승인|결제|사용)?\s*(일자|일시|날짜|일)|date/i
 const H_AMOUNT = /(이용|승인|결제|거래|사용)?\s*금액|amount/i
@@ -69,6 +76,7 @@ const H_OUT = /출금|지출|찾으신|withdraw/i
 const H_IN = /입금|수입|맡기신|deposit/i
 const H_TEXT = /가맹점|이용처|사용처|적요|내용|거래처|기재|메모|상호|description/i
 const H_CANCEL = /취소|상태/
+const H_CARD = /카드(번호|구분|명)?$|이용카드|사용카드|이용자|사용자|본인|가족구분|card/i
 
 function toDate(v: unknown): string | null {
   if (v instanceof Date && !isNaN(+v)) return new Date(v.getTime() - v.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
@@ -137,6 +145,7 @@ export async function parseStatement(file: File): Promise<{ rows: ImportRow[]; s
   const iAmt = iOut < 0 && iIn < 0 ? find(H_AMOUNT, /잔액|수수료|포인트|할인/) : -1
   const iTexts = head.map((h, i) => (H_TEXT.test(h) && !H_DATE.test(h) ? i : -1)).filter((i) => i >= 0)
   const iCancel = find(H_CANCEL)
+  const iCard = head.findIndex((h, i) => H_CARD.test(h) && !iTexts.includes(i) && i !== iDate)
   const isCard = iAmt >= 0
   const rows: ImportRow[] = []; let skipped = 0
   for (const r of table.slice(hi + 1)) {
@@ -144,19 +153,20 @@ export async function parseStatement(file: File): Promise<{ rows: ImportRow[]; s
     if (!date) { if (r.some((c) => String(c).trim())) skipped++; continue }
     if (iCancel >= 0 && /취소/.test(String(r[iCancel]))) { skipped++; continue }
     const memo = [...new Set(iTexts.map((i) => String(r[i] ?? '').trim()).filter(Boolean))].join(' ')
+    const card = iCard >= 0 ? String(r[iCard] ?? '').trim() || undefined : undefined
     if (isCard) {
       const n = toNum(r[iAmt])
       if (!n) { skipped++; continue }
-      rows.push({ date, kind: n < 0 ? 'income' : 'expense', amount: Math.abs(n), memo: n < 0 ? `${memo} (환불)` : memo, method: '카드' })
+      rows.push({ date, kind: n < 0 ? 'income' : 'expense', amount: Math.abs(n), memo: n < 0 ? `${memo} (환불)` : memo, method: '카드', card })
     } else {
       const out = iOut >= 0 ? toNum(r[iOut]) : 0
       const inn = iIn >= 0 ? toNum(r[iIn]) : 0
-      if (out) rows.push({ date, kind: 'expense', amount: Math.abs(out), memo, method: '계좌' })
-      else if (inn) rows.push({ date, kind: 'income', amount: Math.abs(inn), memo, method: '계좌' })
+      if (out) rows.push({ date, kind: 'expense', amount: Math.abs(out), memo, method: '계좌', card })
+      else if (inn) rows.push({ date, kind: 'income', amount: Math.abs(inn), memo, method: '계좌', card })
       else skipped++
     }
   }
-  const cols = [head[iDate], isCard ? head[iAmt] : [iOut >= 0 && head[iOut], iIn >= 0 && head[iIn]].filter(Boolean).join('/'), iTexts.length ? iTexts.map((i) => head[i]).join('+') : '(내용 없음)'].join(' · ')
+  const cols = [head[iDate], isCard ? head[iAmt] : [iOut >= 0 && head[iOut], iIn >= 0 && head[iIn]].filter(Boolean).join('/'), iTexts.length ? iTexts.map((i) => head[i]).join('+') : '(내용 없음)', iCard >= 0 && `카드: ${head[iCard]}`].filter(Boolean).join(' · ')
   return { rows, skipped, columns: cols }
 }
 
@@ -185,7 +195,7 @@ async function shrinkImage(f: File): Promise<Blob> {
 export type DocRow = ImportRow & { category: string | null }
 
 /** PDF·사진을 AI(Gemini, extract-ledger 함수)로 읽어 거래 목록으로 */
-export async function extractStatement(files: File[], expense: string[], income: string[]): Promise<{ rows: DocRow[]; note: string }> {
+export async function extractStatement(files: File[], expense: string[], income: string[], cards: string[] = []): Promise<{ rows: DocRow[]; note: string }> {
   const out: { mime: string; data: string }[] = []
   let total = 0
   for (const f of files) {
@@ -196,11 +206,25 @@ export async function extractStatement(files: File[], expense: string[], income:
     if (total > MAX_DOC_BYTES) throw new Error('파일이 너무 커요 (합계 14MB까지). PDF는 필요한 페이지만 나눠서 올려주세요.')
     out.push({ mime: pdf ? 'application/pdf' : 'image/jpeg', data: await toBase64(blob) })
   }
-  const { data, error } = await supabase.functions.invoke('extract-ledger', { body: { files: out, expense, income, today: new Date().toISOString().slice(0, 10) } })
+  const { data, error } = await supabase.functions.invoke('extract-ledger', { body: { files: out, expense, income, cards, today: new Date().toISOString().slice(0, 10) } })
   if (error) {
     let msg = error.message
     try { msg = (await (error as { context?: Response }).context?.json())?.error ?? msg } catch { /* noop */ }
     throw new Error(msg)
   }
   return { rows: (data.rows ?? []) as DocRow[], note: String(data.note ?? '') }
+}
+
+/** 파일의 카드 표시를 등록된 카드와 연결: 기억해 둔 표시(aliases) → 끝자리 → 이름 순 */
+export function matchCard(raw: string | undefined, cards: LedgerOption[]): LedgerOption | null {
+  if (!raw) return null
+  const t = raw.replace(/\s/g, '')
+  const exact = cards.find((c) => (c.aliases ?? []).some((a) => a.replace(/\s/g, '') === t))
+  if (exact) return exact
+  const digits = t.match(/\d{3,4}(?!.*\d)/)?.[0]
+  if (digits) {
+    const byNo = cards.filter((c) => c.last4 && (c.last4.endsWith(digits) || digits.endsWith(c.last4)))
+    if (byNo.length === 1) return byNo[0]
+  }
+  return cards.find((c) => t.includes(c.name.replace(/\s/g, ''))) ?? null
 }
