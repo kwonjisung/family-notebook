@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useFamily, useRows } from '../lib/app'
 import { fmt, today } from '../lib/dates'
@@ -354,10 +353,10 @@ export function LogTable({ car, logs, onOpen }: { car: Vehicle; logs: OdoLog[]; 
   )
 }
 
-/** 홈 화면용 한 줄 요약 (차가 등록된 경우만) */
-export function CarSummary() {
+/** 홈 위젯용: 등록된 차들의 현재 분석 */
+export function useCarInfo() {
   const family = useFamily()
-  const [info, setInfo] = useState<{ car: Vehicle; a: Analysis }[]>([])
+  const [info, setInfo] = useState<{ car: Vehicle; a: Analysis }[] | null>(null)
   useEffect(() => {
     (async () => {
       const { data: cars } = await supabase.from('vehicles').select('*').eq('family_id', family.id).order('created_at')
@@ -374,17 +373,7 @@ export function CarSummary() {
       setInfo(out)
     })()
   }, [family.id])
-  if (!info.length) return null
-  return (
-    <section className="card home-list">
-      {info.map(({ car, a }) => (
-        <Link key={car.id} to="/car" className="row-link car-mini">
-          <span>{STATUS[a.status].icon} 🚗 {car.name}</span>
-          <span className="hint">
-            {n0(a.used)} / {n0(a.cumLimit)} km{a.closed ? '' : ` · 하루 ${Math.max(0, a.daily).toFixed(0)} km까지`}
-          </span>
-        </Link>
-      ))}
-    </section>
-  )
+  return info
 }
+
+export const CAR_STATUS = STATUS

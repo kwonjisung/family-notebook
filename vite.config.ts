@@ -13,8 +13,8 @@ export default defineConfig({
         short_name: '가족수첩',
         description: '가족 정보, 기록, 여행, 구글포토 포토북',
         lang: 'ko',
-        theme_color: '#f6a04d',
-        background_color: '#fffaf3',
+        theme_color: '#141428',
+        background_color: '#141428',
         display: 'standalone',
         start_url: '/',
         icons: [

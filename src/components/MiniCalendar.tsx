@@ -5,10 +5,11 @@ const pad = (n: number) => String(n).padStart(2, '0')
 const ymd = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 
 /** 홈용 간단 달력: 날짜와 일정 점만. 날짜를 누르면 onSelect */
-export default function MiniCalendar({ itemsBetween, selected, onSelect }: {
+export default function MiniCalendar({ itemsBetween, selected, onSelect, bare }: {
   itemsBetween: (from: string, to: string) => CalItem[]
   selected: string | null
   onSelect: (day: string | null) => void
+  bare?: boolean
 }) {
   const [month, setMonth] = useState(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1) })
   const start = new Date(month); start.setDate(1 - month.getDay())
@@ -24,7 +25,7 @@ export default function MiniCalendar({ itemsBetween, selected, onSelect }: {
   const shift = (n: number) => { setMonth(new Date(month.getFullYear(), month.getMonth() + n, 1)); onSelect(null) }
 
   return (
-    <div className="mini-cal card">
+    <div className={bare ? 'mini-cal' : 'mini-cal card'}>
       <div className="mini-head">
         <button className="ghost" onClick={() => shift(-1)}>‹</button>
         <strong>{month.getFullYear()}.{pad(month.getMonth() + 1)}</strong>
