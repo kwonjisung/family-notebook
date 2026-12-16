@@ -4,7 +4,7 @@ import { useFamily } from '../lib/app'
 import { today } from '../lib/dates'
 import {
   DEFAULT_EXPENSE, DEFAULT_INCOME, DEFAULT_OWNERS, METHODS, type ImportRow, type LedgerEntry, type LedgerKind,
-  type LedgerMonth, type LedgerOption, type MonthSummary, man, monthEnd, parseStatement, ruleCategory, shiftMonth, summarize, won,
+  type LedgerMonth, type LedgerOption, type MonthSummary, man, monthEnd, parseStatement, extractStatement, isDocFile, ruleCategory, shiftMonth, summarize, won,
 } from '../lib/ledger'
 import { Empty, Field, Modal, PageHeader } from '../components/ui'
 
@@ -340,22 +340,36 @@ function ImportModal({ owners, expense, income, defaultOwner, onClose, onDone }:
   const [info, setInfo] = useState('')
   const [busy, setBusy] = useState('')
 
-  const onFile = async (f: File | undefined) => {
-    if (!f) return
-    setBusy('파일 읽는 중…'); setInfo('')
+  const onFiles = async (fl: FileList | null) => {
+    const files = [...(fl ?? [])]
+    if (!files.length) return
+    const docs = files.filter(isDocFile)
+    setBusy(docs.length ? `📄 AI가 ${docs.length === 1 ? '파일' : `${docs.length}개 파일`}을 읽는 중… (20~60초)` : '파일 읽는 중…'); setInfo(''); setRows(null)
     try {
-      const { rows: parsed, skipped, columns } = await parseStatement(f)
+      let parsed: ImportRow[], skipped = 0, columns = '', aiCats: (string | null)[] | null = null
+      if (docs.length) {
+        // PDF·사진: Gemini가 거래를 뽑고 항목까지 고름
+        const r = await extractStatement(docs, expense, income)
+        if (!r.rows.length) throw new Error(r.note || '파일에서 거래를 찾지 못했어요.')
+        parsed = r.rows.map(({ category: _c, ...x }) => x)
+        aiCats = r.rows.map((x) => x.category)
+        columns = `AI로 읽음${r.note ? ` · ${r.note}` : ''}`
+      } else {
+        ;({ rows: parsed, skipped, columns } = await parseStatement(files[0]))
+      }
       if (!parsed.length) throw new Error('읽을 수 있는 거래가 없어요.')
       // 이미 있는 내역(같은 날짜·금액·내용)은 빼기
       const dates = parsed.map((r) => r.date).sort()
       const { data: have } = await supabase.from('ledger_entries').select('date,amount,memo').eq('family_id', family.id).gte('date', dates[0]).lte('date', dates[dates.length - 1])
       const seen = new Set((have ?? []).map((h) => `${h.date}|${h.amount}|${h.memo ?? ''}`))
-      let list = parsed.map((r) => {
+      let list = parsed.map((r, i) => {
         const dup = seen.has(`${r.date}|${r.amount}|${r.memo}`)
-        return { ...r, category: ruleCategory(r.memo, r.kind, r.kind === 'expense' ? expense : income) ?? '', keep: !dup, dup }
+        const cats = r.kind === 'expense' ? expense : income
+        return { ...r, category: aiCats?.[i] ?? ruleCategory(r.memo, r.kind, cats) ?? cats[cats.length - 1] ?? '', keep: !dup, dup }
       })
       setRows(list)
       setInfo(`${parsed.length}건 읽음 (${columns})${skipped ? ` · 건너뜀 ${skipped}줄` : ''}`)
+      if (aiCats) { setBusy('날짜·금액이 맞는지 한 번 확인하고 저장하세요.'); return }
       setBusy('AI가 항목을 고르는 중…')
       const { data, error } = await supabase.functions.invoke('categorize-ledger', {
         body: { items: list.map((r) => ({ text: r.memo, amount: r.amount, kind: r.kind })), expense, income },
@@ -388,10 +402,10 @@ function ImportModal({ owners, expense, income, defaultOwner, onClose, onDone }:
 
   return (
     <Modal title="카드·은행 내역 가져오기" onClose={onClose}>
-      <p className="hint">카드사·은행 앱에서 내려받은 엑셀(.xlsx, .xls)이나 CSV 파일을 올리세요. 날짜·금액·내용을 찾아 항목까지 자동으로 나눠요.</p>
+      <p className="hint">카드사·은행에서 받은 엑셀(.xlsx, .xls)·CSV, 명세서 PDF, 영수증·결제내역 사진이나 캡처를 올리세요. 사진은 여러 장 한 번에 고를 수 있어요. 날짜·금액·내용을 찾아 항목까지 자동으로 나눠요.</p>
       <div className="row">
         <Field label="누구 내역인가요?"><select value={owner} onChange={(e) => setOwner(e.target.value)}>{owners.map((x) => <option key={x}>{x}</option>)}</select></Field>
-        <Field label="파일"><input type="file" accept=".xlsx,.xls,.csv,.txt" onChange={(e) => onFile(e.target.files?.[0])} /></Field>
+        <Field label="파일"><input type="file" multiple accept=".xlsx,.xls,.csv,.txt,.pdf,application/pdf,image/*" onChange={(e) => { onFiles(e.target.files); e.target.value = '' }} /></Field>
       </div>
       {info && <p className="hint">{info}</p>}
       {busy && <p className="hint">{busy}</p>}

@@ -1,3 +1,4 @@
+import { supabase } from './supabase'
 /** 가계부 공통: 기본 항목, 파일 읽기, 규칙 분류 */
 export type LedgerKind = 'expense' | 'income'
 export type LedgerEntry = {
@@ -157,4 +158,49 @@ export async function parseStatement(file: File): Promise<{ rows: ImportRow[]; s
   }
   const cols = [head[iDate], isCard ? head[iAmt] : [iOut >= 0 && head[iOut], iIn >= 0 && head[iIn]].filter(Boolean).join('/'), iTexts.length ? iTexts.map((i) => head[i]).join('+') : '(내용 없음)'].join(' · ')
   return { rows, skipped, columns: cols }
+}
+
+/** PDF·사진(영수증, 명세서, 캡처)인지 */
+export const isDocFile = (f: File) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name) || f.type.startsWith('image/') || /\.(jpe?g|png|webp|heic|heif)$/i.test(f.name)
+
+const MAX_DOC_BYTES = 14 * 1024 * 1024
+
+async function toBase64(b: Blob) {
+  const buf = new Uint8Array(await b.arrayBuffer())
+  let bin = ''
+  for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000))
+  return btoa(bin)
+}
+
+/** 사진은 긴 변 2400px JPEG로 줄여 보냄 (글씨는 충분히 읽히고 전송은 가벼움) */
+async function shrinkImage(f: File): Promise<Blob> {
+  const bmp = await createImageBitmap(f, { imageOrientation: 'from-image' })
+  const s = Math.min(1, 2400 / Math.max(bmp.width, bmp.height))
+  const c = document.createElement('canvas')
+  c.width = Math.round(bmp.width * s); c.height = Math.round(bmp.height * s)
+  c.getContext('2d')!.drawImage(bmp, 0, 0, c.width, c.height)
+  return new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('사진 변환 실패'))), 'image/jpeg', 0.85))
+}
+
+export type DocRow = ImportRow & { category: string | null }
+
+/** PDF·사진을 AI(Gemini, extract-ledger 함수)로 읽어 거래 목록으로 */
+export async function extractStatement(files: File[], expense: string[], income: string[]): Promise<{ rows: DocRow[]; note: string }> {
+  const out: { mime: string; data: string }[] = []
+  let total = 0
+  for (const f of files) {
+    const pdf = f.type === 'application/pdf' || /\.pdf$/i.test(f.name)
+    let blob: Blob
+    try { blob = pdf ? f : await shrinkImage(f) } catch { throw new Error(`${f.name}: 이 사진 형식은 읽을 수 없어요. JPG나 PNG로 바꿔서 올려주세요.`) }
+    total += blob.size
+    if (total > MAX_DOC_BYTES) throw new Error('파일이 너무 커요 (합계 14MB까지). PDF는 필요한 페이지만 나눠서 올려주세요.')
+    out.push({ mime: pdf ? 'application/pdf' : 'image/jpeg', data: await toBase64(blob) })
+  }
+  const { data, error } = await supabase.functions.invoke('extract-ledger', { body: { files: out, expense, income, today: new Date().toISOString().slice(0, 10) } })
+  if (error) {
+    let msg = error.message
+    try { msg = (await (error as { context?: Response }).context?.json())?.error ?? msg } catch { /* noop */ }
+    throw new Error(msg)
+  }
+  return { rows: (data.rows ?? []) as DocRow[], note: String(data.note ?? '') }
 }
