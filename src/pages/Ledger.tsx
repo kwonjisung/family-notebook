@@ -341,44 +341,58 @@ function ImportModal({ owners, expense, income, defaultOwner, onClose, onDone }:
   const [busy, setBusy] = useState('')
 
   const onFiles = async (fl: FileList | null) => {
-    const files = [...(fl ?? [])]
+    const files = [...(fl ?? [])].slice(0, 20)
     if (!files.length) return
     const docs = files.filter(isDocFile)
     setBusy(docs.length ? `📄 AI가 ${docs.length === 1 ? '파일' : `${docs.length}개 파일`}을 읽는 중… (20~60초)` : '파일 읽는 중…'); setInfo(''); setRows(null)
     try {
-      let parsed: ImportRow[], skipped = 0, columns = '', aiCats: (string | null)[] | null = null
-      if (docs.length) {
-        // PDF·사진: Gemini가 거래를 뽑고 항목까지 고름
-        const r = await extractStatement(docs, expense, income)
-        if (!r.rows.length) throw new Error(r.note || '파일에서 거래를 찾지 못했어요.')
-        parsed = r.rows.map(({ category: _c, ...x }) => x)
-        aiCats = r.rows.map((x) => x.category)
-        columns = `AI로 읽음${r.note ? ` · ${r.note}` : ''}`
-      } else {
-        ;({ rows: parsed, skipped, columns } = await parseStatement(files[0]))
+      const parsed: ImportRow[] = [], aiCats: (string | null)[] = [], notes: string[] = []
+      let skipped = 0
+      // 엑셀·CSV: 파일마다 읽어서 합침
+      for (const f of files.filter((x) => !isDocFile(x))) {
+        const r = await parseStatement(f)
+        parsed.push(...r.rows); aiCats.push(...r.rows.map(() => null)); skipped += r.skipped
+        notes.push(`${f.name}: ${r.rows.length}건`)
       }
-      if (!parsed.length) throw new Error('읽을 수 있는 거래가 없어요.')
+      // PDF·사진: 4개씩 나눠 AI로 읽음 (한 번에 보내는 크기 제한)
+      for (let i = 0; i < docs.length; i += 4) {
+        const part = docs.slice(i, i + 4)
+        if (docs.length > 4) setBusy(`📄 AI가 파일을 읽는 중… ${Math.min(i + 4, docs.length)}/${docs.length}`)
+        const r = await extractStatement(part, expense, income)
+        parsed.push(...r.rows.map(({ category: _c, ...x }) => x)); aiCats.push(...r.rows.map((x) => x.category))
+        notes.push(`${part.length === 1 ? part[0].name : `파일 ${part.length}개`}: ${r.rows.length}건${!r.rows.length && r.note ? ` (${r.note})` : ''}`)
+      }
+      const columns = notes.join(' · ')
+      const order = parsed.map((_, i) => i).sort((a, b) => parsed[a].date.localeCompare(parsed[b].date))
+      const sortedRows = order.map((i) => parsed[i]), sortedCats = order.map((i) => aiCats[i])
+      if (!sortedRows.length) throw new Error(`읽을 수 있는 거래가 없어요. ${columns}`)
       // 이미 있는 내역(같은 날짜·금액·내용)은 빼기
-      const dates = parsed.map((r) => r.date).sort()
+      const dates = sortedRows.map((r) => r.date)
       const { data: have } = await supabase.from('ledger_entries').select('date,amount,memo').eq('family_id', family.id).gte('date', dates[0]).lte('date', dates[dates.length - 1])
       const seen = new Set((have ?? []).map((h) => `${h.date}|${h.amount}|${h.memo ?? ''}`))
-      let list = parsed.map((r, i) => {
-        const dup = seen.has(`${r.date}|${r.amount}|${r.memo}`)
+      const inBatch = new Set<string>()
+      let list = sortedRows.map((r, i) => {
+        const key = `${r.date}|${r.amount}|${r.memo}`
+        // 이미 저장된 내역이거나, 올린 파일끼리 겹치는 내역(같은 영수증 두 번 등)은 체크 해제
+        const dup = seen.has(key) || inBatch.has(key)
+        inBatch.add(key)
         const cats = r.kind === 'expense' ? expense : income
-        return { ...r, category: aiCats?.[i] ?? ruleCategory(r.memo, r.kind, cats) ?? cats[cats.length - 1] ?? '', keep: !dup, dup }
+        return { ...r, category: sortedCats[i] ?? ruleCategory(r.memo, r.kind, cats) ?? cats[cats.length - 1] ?? '', keep: !dup, dup }
       })
       setRows(list)
-      setInfo(`${parsed.length}건 읽음 (${columns})${skipped ? ` · 건너뜀 ${skipped}줄` : ''}`)
-      if (aiCats) { setBusy('날짜·금액이 맞는지 한 번 확인하고 저장하세요.'); return }
+      setInfo(`${list.length}건 읽음 (${columns})${skipped ? ` · 건너뜀 ${skipped}줄` : ''}`)
+      // 엑셀·CSV에서 온 줄만 AI로 항목 고르기 (PDF·사진은 이미 골라 옴)
+      const need = list.map((_, i) => (sortedCats[i] ? -1 : i)).filter((i) => i >= 0)
+      if (!need.length) { setBusy('날짜·금액이 맞는지 한 번 확인하고 저장하세요.'); return }
       setBusy('AI가 항목을 고르는 중…')
       const { data, error } = await supabase.functions.invoke('categorize-ledger', {
-        body: { items: list.map((r) => ({ text: r.memo, amount: r.amount, kind: r.kind })), expense, income },
+        body: { items: need.map((i) => ({ text: list[i].memo, amount: list[i].amount, kind: list[i].kind })), expense, income },
       })
       if (!error && Array.isArray(data?.cats)) {
-        list = list.map((r, i) => {
-          const c = data.cats[i]
-          const ok = c && (r.kind === 'expense' ? expense : income).includes(c)
-          return ok ? { ...r, category: c } : r
+        list = [...list]
+        need.forEach((idx, j) => {
+          const c = data.cats[j], r = list[idx]
+          if (c && (r.kind === 'expense' ? expense : income).includes(c)) list[idx] = { ...r, category: c }
         })
         setRows(list); setBusy('')
       } else setBusy('AI 분류를 못 해서 가맹점 이름으로 대략 나눴어요. 필요하면 고쳐주세요.')
@@ -402,7 +416,7 @@ function ImportModal({ owners, expense, income, defaultOwner, onClose, onDone }:
 
   return (
     <Modal title="카드·은행 내역 가져오기" onClose={onClose}>
-      <p className="hint">카드사·은행에서 받은 엑셀(.xlsx, .xls)·CSV, 명세서 PDF, 영수증·결제내역 사진이나 캡처를 올리세요. 사진은 여러 장 한 번에 고를 수 있어요. 날짜·금액·내용을 찾아 항목까지 자동으로 나눠요.</p>
+      <p className="hint">카드사·은행에서 받은 엑셀(.xlsx, .xls)·CSV, 명세서 PDF, 영수증·결제내역 사진이나 캡처를 올리세요. 여러 파일을 섞어서 한 번에 고를 수 있어요(최대 20개). 날짜·금액·내용을 찾아 항목까지 자동으로 나눠요.</p>
       <div className="row">
         <Field label="누구 내역인가요?"><select value={owner} onChange={(e) => setOwner(e.target.value)}>{owners.map((x) => <option key={x}>{x}</option>)}</select></Field>
         <Field label="파일"><input type="file" multiple accept=".xlsx,.xls,.csv,.txt,.pdf,application/pdf,image/*" onChange={(e) => { onFiles(e.target.files); e.target.value = '' }} /></Field>

@@ -163,7 +163,7 @@ export async function parseStatement(file: File): Promise<{ rows: ImportRow[]; s
 /** PDF·사진(영수증, 명세서, 캡처)인지 */
 export const isDocFile = (f: File) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name) || f.type.startsWith('image/') || /\.(jpe?g|png|webp|heic|heif)$/i.test(f.name)
 
-const MAX_DOC_BYTES = 14 * 1024 * 1024
+const MAX_DOC_BYTES = 14 * 1024 * 1024 // 한 번 요청(최대 4개)당
 
 async function toBase64(b: Blob) {
   const buf = new Uint8Array(await b.arrayBuffer())
