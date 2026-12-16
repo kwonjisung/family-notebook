@@ -9,6 +9,7 @@ import { man, monthEnd } from '../lib/ledger'
 import { ItemList, useCalendarItems } from './Calendar'
 import MiniCalendar from '../components/MiniCalendar'
 import { useCarInfo } from './Car'
+import { dueBadge, type Todo } from './Todos'
 
 const WEEK = '일월화수목금토'
 const dayDiff = (d: string, t: string) => Math.round((new Date(d + 'T00:00:00').getTime() - new Date(t + 'T00:00:00').getTime()) / 86400000)
@@ -39,6 +40,7 @@ export default function Home() {
           {addOpen && (
             <div className="quick-menu" onClick={() => setAddOpen(false)}>
               <Link to="/ssok">📸 쏙 (바로 찍기)</Link>
+              <Link to="/todo">할일 추가</Link>
               <Link to="/calendar">일정 추가</Link>
               <Link to="/journal">기록 쓰기</Link>
               <Link to="/ledger">가계부 쓰기</Link>
@@ -78,6 +80,7 @@ export default function Home() {
           ) : <span className="w-sub">생일·기념일을 넣으면 여기에 떠요</span>}
         </Link>
 
+        <TodoWidget />
         <RecentEntry />
       </div>
     </div>
@@ -177,6 +180,22 @@ function RecentEntry() {
         <b className="w-title">{e?.title ?? '아직 기록이 없어요'}</b>
         {firstLine && <span className="w-sub ellipsis">{firstLine}</span>}
       </div>
+    </Link>
+  )
+}
+
+function TodoWidget() {
+  const { rows } = useRows<Todo>('todos', { order: 'created_at', ascending: false })
+  const open = rows.filter((r) => !r.done).sort((a, b) => (a.due_date ?? '9999').localeCompare(b.due_date ?? '9999'))
+  if (!rows.length) return null
+  return (
+    <Link to="/todo" className="widget w-wide w-todo">
+      <div className="w-label">✅ 할일 {open.length ? <b>{open.length}</b> : null}</div>
+      {!open.length && <div className="hint">남은 할 일이 없어요 🎉</div>}
+      {open.slice(0, 4).map((t) => {
+        const b = dueBadge(t.due_date)
+        return <div key={t.id} className="w-todo-row"><span className="w-todo-box" /><span className="w-todo-t">{t.title}</span>{t.assignee && <small className="hint">{t.assignee}</small>}{b.label && <span className={`todo-due ${b.cls}`}>{b.label}</span>}</div>
+      })}
     </Link>
   )
 }

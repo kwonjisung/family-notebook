@@ -443,3 +443,29 @@ a.widget:hover { border-color: rgba(255,255,255,.28); }
 .card-ask-row { display: flex; flex-direction: column; gap: 6px; }
 .card-tag { display: block; }
 .card-sum li { display: flex; justify-content: space-between; }
+
+/* ===== 할일 (dev 018) ===== */
+.todo-add { display: flex; gap: 8px; padding: 10px; align-items: center; }
+.todo-add input { flex: 1; min-width: 0; }
+.todo-who { margin: 4px 0 12px; overflow-x: auto; flex-wrap: nowrap; }
+.todo-list { list-style: none; margin: 0; padding: 0; }
+.todo-item { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
+.todo-item:first-child { border-top: 0; }
+.todo-check { flex: none; width: 26px; height: 26px; border-radius: 8px; border: 2px solid var(--accent); background: none; padding: 0; color: var(--on-accent); font-weight: 800; }
+.todo-item.done .todo-check { background: var(--accent); }
+.todo-item.done .todo-title { color: var(--faint); text-decoration: line-through; }
+.todo-body { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; background: none; color: var(--ink); padding: 4px 0; text-align: left; font-weight: 500; }
+.todo-title { overflow-wrap: anywhere; }
+.todo-meta { display: inline-flex; gap: 6px; align-items: center; margin-left: auto; font-size: .8rem; }
+.chip.small { font-size: .72rem; padding: 1px 8px; }
+.todo-rep { color: var(--accent); font-size: .75rem; }
+.todo-due { font-size: .75rem; padding: 1px 7px; border-radius: 6px; color: var(--muted); border: 1px solid var(--line); white-space: nowrap; }
+.todo-due.soon { color: var(--accent); border-color: var(--accent); }
+.todo-due.today { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.todo-due.over { background: var(--danger); color: #2a0d14; border-color: var(--danger); }
+.todo-done-head { display: flex; justify-content: space-between; width: 100%; background: none; color: var(--muted); padding: 2px 0; }
+.todo-toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: 100px; background: rgba(32,27,58,.95); border: 1px solid var(--glass-border); padding: 10px 16px; border-radius: 999px; z-index: 60; font-size: .9rem; max-width: calc(100% - 32px); }
+.w-todo .w-label b { color: var(--accent); margin-left: 4px; }
+.w-todo-row { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
+.w-todo-box { width: 16px; height: 16px; border-radius: 5px; border: 2px solid var(--accent); flex: none; }
+.w-todo-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
