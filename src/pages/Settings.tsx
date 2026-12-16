@@ -3,11 +3,13 @@ import { supabase } from '../lib/supabase'
 import { useApp, useFamily } from '../lib/app'
 import { PageHeader } from '../components/ui'
 import FamilySetup from './FamilySetup'
+import { THEMES, currentTheme, setTheme, type ThemeId } from '../lib/theme'
 
 export default function Settings() {
   const { families, selectFamily, members, session } = useApp()
   const family = useFamily()
   const [adding, setAdding] = useState(false)
+  const [theme, setThemeState] = useState<ThemeId>(currentTheme())
   if (adding) return <FamilySetup onDone={() => setAdding(false)} />
 
   const share = async () => {
@@ -19,6 +21,20 @@ export default function Settings() {
   return (
     <div>
       <PageHeader title="설정" />
+      <section className="card">
+        <h3>🎨 디자인</h3>
+        <p className="hint">나만 바뀌어요. 가족은 각자 고를 수 있고, 내 계정에 저장돼 다른 기기에서도 같은 디자인으로 보여요.</p>
+        <div className="theme-grid">
+          {THEMES.map((t) => (
+            <button key={t.id} className={`theme-card ${theme === t.id ? 'on' : ''}`} onClick={() => { setThemeState(t.id); setTheme(t.id) }}>
+              <span className="theme-swatch" style={{ background: `radial-gradient(120% 80% at 90% 0%, ${t.glow[0]} 0%, transparent 60%), radial-gradient(90% 70% at 0% 110%, ${t.glow[1]} 0%, transparent 60%), ${t.base}` }}>
+                <i style={{ background: t.card }} /><i style={{ background: t.accent }} />
+              </span>
+              <span className="theme-name">{theme === t.id ? '✓ ' : ''}{t.name}<small className="hint" style={{ display: 'block', fontWeight: 400 }}>{t.desc}</small></span>
+            </button>
+          ))}
+        </div>
+      </section>
       <section className="card">
         <h2>{family.name}</h2>
         <p>초대 코드: <strong className="code">{family.invite_code}</strong></p>

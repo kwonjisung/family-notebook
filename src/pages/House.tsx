@@ -33,7 +33,7 @@ const SECTIONS: { title: string; items: { to: string; icon: string; label: strin
   {
     title: '앱',
     items: [
-      { to: '/settings', icon: '⚙️', label: '설정', desc: '가족 초대, 계정' },
+      { to: '/settings', icon: '⚙️', label: '설정', desc: '디자인(테마 6가지), 가족 초대, 계정' },
     ],
   },
 ]

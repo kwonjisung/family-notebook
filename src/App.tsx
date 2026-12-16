@@ -20,6 +20,7 @@ import Ssok from './pages/Ssok'
 import Todos from './pages/Todos'
 import Ddays from './pages/Ddays'
 import VersionFooter from './components/VersionFooter'
+import { syncThemeFromAccount } from './lib/theme'
 
 /** 아래 탭은 5개로 고정. 새 가정 기능은 '우리집'(pages/House.tsx)에 추가 */
 const NAV = [
@@ -47,6 +48,7 @@ function Shell() {
   const { session, loading, family } = useApp()
   const { pathname } = useLocation()
   useEffect(() => { if (session && googleClientId) loadGis().catch(() => {}) }, [session])
+  useEffect(() => { if (session) syncThemeFromAccount().catch(() => {}) }, [session])
 
   if (!configured) return <div className="center card">.env 파일에 Supabase 설정을 넣어주세요. README를 참고하세요.</div>
   if (loading) return <div className="center hint">불러오는 중…</div>

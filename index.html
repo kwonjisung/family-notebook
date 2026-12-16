@@ -7,6 +7,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#141428" />
     <title>가족수첩</title>
+    <script>
+      // 고른 디자인 테마를 그리기 전에 적용 (깜빡임 방지)
+      try { var th = localStorage.getItem('family-notebook:theme'); if (th && th !== 'night') document.documentElement.dataset.theme = th } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>
