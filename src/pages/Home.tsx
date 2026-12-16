@@ -10,6 +10,7 @@ import { ItemList, useCalendarItems } from './Calendar'
 import MiniCalendar from '../components/MiniCalendar'
 import { useCarInfo } from './Car'
 import { dueBadge, type Todo } from './Todos'
+import { ddayLabel, type Dday } from './Ddays'
 
 const WEEK = '일월화수목금토'
 const dayDiff = (d: string, t: string) => Math.round((new Date(d + 'T00:00:00').getTime() - new Date(t + 'T00:00:00').getTime()) / 86400000)
@@ -26,6 +27,8 @@ export default function Home() {
   const now = new Date()
   const to = new Date(Date.now() + 60 * 86400000).toISOString().slice(0, 10)
   const upcoming = itemsBetween(t, to).filter((i, idx, arr) => arr.findIndex((x) => x.title === i.title && x.icon === i.icon) === idx)
+  const ddays = useRows<Dday>('ddays').rows
+  const pinned = ddays.find((d) => d.pinned)
   const dday = upcoming.find((u) => u.icon === '🎂' || u.icon === '💝') ?? upcoming.find((u) => u.trip && !u.sub)
 
   return (
@@ -70,15 +73,23 @@ export default function Home() {
         <LedgerWidget />
         <PhotoWidget />
 
-        <Link to={dday?.link ?? (dday?.trip ? `/trips/${dday.trip.id}` : '/calendar')} className="widget w-dday">
-          <span className="w-label">D-day</span>
-          {dday ? (
-            <>
-              <div><b className="w-big accent">{dLabel(dayDiff(dday.date, t))}</b><span className="w-title">{dday.title}</span></div>
-              <span className="w-sub">{fmt(dday.date).slice(5)} ({WEEK[new Date(dday.date + 'T00:00:00').getDay()]})</span>
-            </>
-          ) : <span className="w-sub">생일·기념일을 넣으면 여기에 떠요</span>}
-        </Link>
+        {pinned ? (
+          <Link to="/dday" className="widget w-dday">
+            <span className="w-label">D-day</span>
+            <div><b className="w-big accent">{ddayLabel(pinned)}</b><span className="w-title">{pinned.icon} {pinned.title}</span></div>
+            <span className="w-sub">{fmt(pinned.date)}</span>
+          </Link>
+        ) : (
+          <Link to={dday?.link ?? (dday?.trip ? `/trips/${dday.trip.id}` : '/dday')} className="widget w-dday">
+            <span className="w-label">D-day</span>
+            {dday ? (
+              <>
+                <div><b className="w-big accent">{dLabel(dayDiff(dday.date, t))}</b><span className="w-title">{dday.title}</span></div>
+                <span className="w-sub">{fmt(dday.date).slice(5)} ({WEEK[new Date(dday.date + 'T00:00:00').getDay()]})</span>
+              </>
+            ) : <span className="w-sub">우리집 › D-day에서 날짜를 넣으면 여기에 떠요</span>}
+          </Link>
+        )}
 
         <TodoWidget />
         <RecentEntry />

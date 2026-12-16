@@ -469,3 +469,13 @@ a.widget:hover { border-color: rgba(255,255,255,.28); }
 .w-todo-row { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
 .w-todo-box { width: 16px; height: 16px; border-radius: 5px; border: 2px solid var(--accent); flex: none; }
 .w-todo-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+
+/* ===== D-day (dev 019) ===== */
+.dday-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; }
+.dday-card { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-radius: 20px; background: var(--card); border: 1px solid var(--glass-border); color: var(--ink); text-align: left; font-weight: 500; }
+.dday-card.today { border-color: var(--accent); }
+.dday-icon { font-size: 1.6rem; }
+.dday-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.dday-num { font-size: 1.35rem; font-weight: 800; color: var(--accent); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.dday-card.past .dday-num { color: var(--blue-text); }
+.dday-preview { font-size: 1.6rem; font-weight: 800; color: var(--accent); text-align: center; margin: 0 0 10px; }

@@ -7,6 +7,7 @@ const SECTIONS: { title: string; items: { to: string; icon: string; label: strin
     title: '가족',
     items: [
       { to: '/people', icon: '👨‍👩‍👧', label: '가족 구성원', desc: '생일, 연락처, 건강 메모, 기념일' },
+      { to: '/dday', icon: '⏳', label: 'D-day', desc: '다가오는 날 D-N, 지난 날 D+N' },
     ],
   },
   {
