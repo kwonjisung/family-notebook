@@ -15,6 +15,7 @@ import Settings from './pages/Settings'
 import CalendarPage from './pages/Calendar'
 import House from './pages/House'
 import CarPage from './pages/Car'
+import LedgerPage from './pages/Ledger'
 import VersionFooter from './components/VersionFooter'
 
 /** 아래 탭은 5개로 고정. 새 가정 기능은 '우리집'(pages/House.tsx)에 추가 */
@@ -23,7 +24,7 @@ const NAV = [
   { to: '/calendar', label: '일정', icon: '📅', match: ['/calendar'] },
   { to: '/journal', label: '기록', icon: '📝', match: ['/journal'] },
   { to: '/photos', label: '사진', icon: '📷', match: ['/photos', '/photobooks'] },
-  { to: '/house', label: '우리집', icon: '🏡', match: ['/house', '/people', '/car', '/trips', '/settings'] },
+  { to: '/house', label: '우리집', icon: '🏡', match: ['/house', '/people', '/car', '/ledger', '/trips', '/settings'] },
 ]
 
 function Nav() {
@@ -65,6 +66,7 @@ function Shell() {
           <Route path="/settings" element={<Settings />} />
           <Route path="/house" element={<House />} />
           <Route path="/car" element={<CarPage />} />
+          <Route path="/ledger" element={<LedgerPage />} />
         </Routes>
         <VersionFooter />
       </main>

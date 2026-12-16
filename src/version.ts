@@ -2,9 +2,10 @@
  * 앱 버전과 개발 빌드 번호. 배포할 때마다 DEV_BUILD를 1 올리고 HISTORY 맨 위에 한 줄 추가합니다.
  */
 export const APP_VERSION = '0.1.0'
-export const DEV_BUILD = 11
+export const DEV_BUILD = 12
 
 export const HISTORY: { dev: number; date: string; changes: string[] }[] = [
+  { dev: 12, date: '2026-12-16', changes: ['우리집 > 가계부: 월별 수입·지출, 사람별(나/와이프/공동), 항목별 막대와 예산', '카드·은행 엑셀/CSV 가져오기, AI 항목 자동 분류, 중복 건너뛰기', '월 정산: 지난달 비교, 별점·잘한 점·아쉬운 점·목표, 마감 잠금', '고정 내역 다음 달로 넣기'] },
   { dev: 11, date: '2026-12-16', changes: ['메뉴 정리: 아래 탭 5개(홈·일정·기록·사진·우리집), 가족·여행·설정은 우리집으로', '사진 탭 안에 사진/포토북 전환', '우리집 > 차량 주행거리: 누적 상한 대비 분석, 하루 운행 가능 거리, 그래프, 기록표', '홈에 차량 주행 요약'] },
   { dev: 10, date: '2026-12-15', changes: ['문서 자동 정리를 Google Gemini(gemini-3.6-flash)로 전환'] },
   { dev: 9, date: '2026-12-15', changes: ['홈 화면 맨 위에 간단 달력, 바로 아래 다가오는 일정 목록 (날짜를 누르면 그날 일정)'] },

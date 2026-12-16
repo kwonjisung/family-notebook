@@ -12,6 +12,7 @@ const SECTIONS: { title: string; items: { to: string; icon: string; label: strin
   {
     title: '살림·관리',
     items: [
+      { to: '/ledger', icon: '💰', label: '가계부', desc: '월별 수입·지출, 항목별 정리, 월 정산' },
       { to: '/car', icon: '🚗', label: '차량 주행거리', desc: '연간 상한 관리, 하루 운행 가능 거리' },
     ],
   },

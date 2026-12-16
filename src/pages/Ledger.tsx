@@ -1,0 +1,469 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { supabase } from '../lib/supabase'
+import { useFamily } from '../lib/app'
+import { today } from '../lib/dates'
+import {
+  DEFAULT_EXPENSE, DEFAULT_INCOME, DEFAULT_OWNERS, METHODS, type ImportRow, type LedgerEntry, type LedgerKind,
+  type LedgerMonth, type LedgerOption, type MonthSummary, man, monthEnd, parseStatement, ruleCategory, shiftMonth, summarize, won,
+} from '../lib/ledger'
+import { Empty, Field, Modal, PageHeader } from '../components/ui'
+
+type Draft = { id?: string; date: string; kind: LedgerKind; amount: string; category: string; owner: string; method: string; memo: string; fixed: boolean }
+
+function useOptions() {
+  const family = useFamily()
+  const [opts, setOpts] = useState<LedgerOption[]>([])
+  const load = useCallback(async () => {
+    const { data } = await supabase.from('ledger_options').select('*').eq('family_id', family.id).order('sort')
+    if (data && data.length) return setOpts(data as LedgerOption[])
+    // 처음이면 기본 항목을 넣어 둠
+    const seed = [
+      ...DEFAULT_EXPENSE.map((name, i) => ({ kind: 'expense', name, sort: i })),
+      ...DEFAULT_INCOME.map((name, i) => ({ kind: 'income', name, sort: i })),
+      ...DEFAULT_OWNERS.map((name, i) => ({ kind: 'owner', name, sort: i })),
+    ].map((o) => ({ ...o, family_id: family.id }))
+    const res = await supabase.from('ledger_options').upsert(seed, { onConflict: 'family_id,kind,name', ignoreDuplicates: true }).select()
+    setOpts((res.data ?? []) as LedgerOption[])
+  }, [family.id])
+  useEffect(() => { load() }, [load])
+  const of = (k: LedgerOption['kind']) => opts.filter((o) => o.kind === k).sort((a, b) => a.sort - b.sort)
+  return { opts, expense: of('expense'), income: of('income'), owners: of('owner'), reload: load }
+}
+
+async function loadMonth(familyId: string, m: string) {
+  const { data, error } = await supabase.from('ledger_entries').select('*').eq('family_id', familyId)
+    .gte('date', `${m}-01`).lte('date', monthEnd(m)).order('date', { ascending: false }).order('created_at', { ascending: false })
+  if (error) console.error(error)
+  return (data ?? []) as LedgerEntry[]
+}
+
+export default function LedgerPage() {
+  const family = useFamily()
+  const o = useOptions()
+  const [month, setMonth] = useState(today().slice(0, 7))
+  const [owner, setOwner] = useState<string>('전체')
+  const [rows, setRows] = useState<LedgerEntry[]>([])
+  const [prevRows, setPrevRows] = useState<LedgerEntry[]>([])
+  const [months, setMonths] = useState<LedgerMonth[]>([])
+  const [edit, setEdit] = useState<Draft | null>(null)
+  const [importing, setImporting] = useState(false)
+  const [settle, setSettle] = useState(false)
+  const [setup, setSetup] = useState(false)
+
+  const reload = useCallback(async () => {
+    const [a, b, c] = await Promise.all([
+      loadMonth(family.id, month), loadMonth(family.id, shiftMonth(month, -1)),
+      supabase.from('ledger_months').select('*').eq('family_id', family.id).order('month', { ascending: false }),
+    ])
+    setRows(a); setPrevRows(b); setMonths((c.data ?? []) as LedgerMonth[])
+  }, [family.id, month])
+  useEffect(() => { reload() }, [reload])
+
+  const rec = months.find((x) => x.month === month) ?? null
+  const closed = !!rec?.closed
+  const filt = (r: LedgerEntry[]) => (owner === '전체' ? r : r.filter((x) => (x.owner ?? '공동') === owner))
+  const view = filt(rows)
+  const s = summarize(view)
+  const ps = summarize(filt(prevRows))
+  const budgets = Object.fromEntries(o.expense.map((e) => [e.name, e.budget ?? 0]))
+  const budgetTotal = o.expense.reduce((t, e) => t + (e.budget ?? 0), 0)
+
+  const newDraft = (kind: LedgerKind): Draft => ({
+    date: month === today().slice(0, 7) ? today() : `${month}-01`, kind, amount: '',
+    category: kind === 'expense' ? o.expense[0]?.name ?? '' : o.income[0]?.name ?? '',
+    owner: owner !== '전체' ? owner : o.owners[0]?.name ?? '', method: kind === 'expense' ? '카드' : '계좌', memo: '', fixed: false,
+  })
+
+  const save = async () => {
+    if (!edit) return
+    const amount = Number(edit.amount.replace(/[^\d]/g, ''))
+    if (!amount) return alert('금액을 넣어주세요.')
+    const { id, ...d } = edit
+    const row = { ...d, amount, memo: d.memo || null, method: d.method || null, family_id: family.id }
+    const { error } = id ? await supabase.from('ledger_entries').update(row).eq('id', id) : await supabase.from('ledger_entries').insert(row)
+    if (error) return alert(error.message)
+    setEdit(null); reload()
+  }
+  const remove = async (id: string) => {
+    if (!confirm('이 내역을 지울까요?')) return
+    await supabase.from('ledger_entries').delete().eq('id', id); setEdit(null); reload()
+  }
+  const copyFixed = async () => {
+    const fixed = prevRows.filter((r) => r.fixed)
+    const have = new Set(rows.filter((r) => r.fixed).map((r) => `${r.kind}|${r.category}|${r.memo}`))
+    const add = fixed.filter((r) => !have.has(`${r.kind}|${r.category}|${r.memo}`))
+    if (!add.length) return alert('지난달 고정 내역이 없거나 이미 넣었어요.')
+    if (!confirm(`지난달 고정 내역 ${add.length}건을 이번 달에 넣을까요?`)) return
+    const last = monthEnd(month)
+    await supabase.from('ledger_entries').insert(add.map((r) => {
+      const day = `${month}-${r.date.slice(8)}`
+      return { family_id: family.id, date: day > last ? last : day, kind: r.kind, amount: r.amount, category: r.category, owner: r.owner, method: r.method, memo: r.memo, fixed: true }
+    }))
+    reload()
+  }
+  const reopen = async () => {
+    if (!rec || !confirm(`${label(month)} 정산을 다시 열까요? 내역을 고칠 수 있게 돼요.`)) return
+    await supabase.from('ledger_months').update({ closed: false }).eq('id', rec.id); reload()
+  }
+
+  const catRows = Object.entries(s.byCat).sort((a, b) => b[1] - a[1])
+  const maxCat = Math.max(1, ...catRows.map(([c, v]) => Math.max(v, budgets[c] || 0)))
+  const byDate = useMemo(() => {
+    const g: Record<string, LedgerEntry[]> = {}
+    for (const r of view) (g[r.date] ??= []).push(r)
+    return Object.entries(g)
+  }, [view])
+  const isPast = month < today().slice(0, 7)
+
+  return (
+    <div className="ledger">
+      <PageHeader title="💰 가계부" action={<button className="ghost" onClick={() => setSetup(true)}>항목·사람</button>} />
+      <div className="month-nav">
+        <button className="ghost" aria-label="이전 달" onClick={() => setMonth(shiftMonth(month, -1))}>‹</button>
+        <b>{label(month)}</b>
+        <button className="ghost" aria-label="다음 달" onClick={() => setMonth(shiftMonth(month, 1))}>›</button>
+        {closed && <span className="badge">정산 완료 {rec?.rating ? '★'.repeat(rec.rating) : ''}</span>}
+      </div>
+      <div className="seg owners">
+        {['전체', ...o.owners.map((x) => x.name)].map((n) => (
+          <button key={n} className={owner === n ? 'on' : ''} onClick={() => setOwner(n)}>{n}</button>
+        ))}
+      </div>
+
+      <div className="card ledger-sum">
+        <div><small className="hint">수입</small><b className="inc">{won(s.income)}</b></div>
+        <div><small className="hint">지출</small><b>{won(s.expense)}</b>{budgetTotal > 0 && owner === '전체' && <small className="hint">예산 {man(budgetTotal)} 중 {Math.round((s.expense / budgetTotal) * 100)}%</small>}</div>
+        <div><small className="hint">남은 돈</small><b className={s.income - s.expense < 0 ? 'neg' : ''}>{won(s.income - s.expense)}</b></div>
+        {(ps.expense > 0 || ps.income > 0) && (
+          <p className="hint full">지난달보다 지출 {delta(s.expense - ps.expense)}{isPast || closed ? '' : ' (이번 달 진행 중)'}</p>
+        )}
+      </div>
+
+      {!closed && (
+        <div className="toolbar">
+          <button onClick={() => setEdit(newDraft('expense'))}>+ 지출</button>
+          <button className="secondary" onClick={() => setEdit(newDraft('income'))}>+ 수입</button>
+          <button className="secondary" onClick={() => setImporting(true)}>파일 가져오기</button>
+          {prevRows.some((r) => r.fixed) && <button className="ghost" onClick={copyFixed}>고정 내역 넣기</button>}
+        </div>
+      )}
+
+      {catRows.length > 0 && (
+        <div className="card">
+          <h3 className="home-title">항목별 지출</h3>
+          <div className="cat-bars">
+            {catRows.map(([c, v]) => {
+              const b = owner === '전체' ? budgets[c] || 0 : 0
+              const prev = ps.byCat[c] ?? 0
+              return (
+                <div key={c} className="cat-row">
+                  <div className="cat-label"><span>{c}</span><span className="num">{won(v)}{b > 0 && <small className={v > b ? 'neg' : 'hint'}> / {man(b)}</small>}</span></div>
+                  <div className="cat-track">
+                    <div className={`cat-fill${b > 0 && v > b ? ' over' : ''}`} style={{ width: `${(v / maxCat) * 100}%` }} />
+                    {b > 0 && <div className="cat-budget" style={{ left: `${(b / maxCat) * 100}%` }} title="예산" />}
+                  </div>
+                  {prev > 0 && <small className="hint">지난달 {man(prev)} · {delta(v - prev)}</small>}
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      )}
+
+      <div className="card">
+        <h3 className="home-title">내역 ({view.length}건)</h3>
+        {!view.length && <Empty>{label(month)} 내역이 없어요. 직접 넣거나 카드·은행 파일을 가져오세요.</Empty>}
+        {byDate.map(([d, list]) => (
+          <div key={d} className="day-group">
+            <div className="day-head hint">{Number(d.slice(5, 7))}월 {Number(d.slice(8))}일 ({'일월화수목금토'[new Date(d).getDay()]})</div>
+            <ul className="list">
+              {list.map((r) => (
+                <li key={r.id} onClick={() => !closed && setEdit({ id: r.id, date: r.date, kind: r.kind, amount: String(r.amount), category: r.category ?? '', owner: r.owner ?? '', method: r.method ?? '', memo: r.memo ?? '', fixed: r.fixed })}>
+                  <span className="row-link">
+                    <b>{r.memo || r.category}</b>
+                    <small className="hint"> {r.category}{r.owner ? ` · ${r.owner}` : ''}{r.method ? ` · ${r.method}` : ''}{r.fixed ? ' · 고정' : ''}</small>
+                  </span>
+                  <span className={r.kind === 'income' ? 'num inc' : 'num'}>{r.kind === 'income' ? '+' : '−'}{Number(r.amount).toLocaleString('ko-KR')}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+
+      <div className="card settle-card">
+        {closed && rec ? (
+          <>
+            <h3 className="home-title">{label(month)} 정산 {rec.rating ? '★'.repeat(rec.rating) + '☆'.repeat(5 - rec.rating) : ''}</h3>
+            {rec.good && <p><b>잘한 점</b> {rec.good}</p>}
+            {rec.bad && <p><b>아쉬운 점</b> {rec.bad}</p>}
+            {rec.next_goal && <p><b>다음 달 목표</b> {rec.next_goal}</p>}
+            <div className="toolbar"><button className="secondary" onClick={() => setSettle(true)}>정산 고치기</button><button className="ghost" onClick={reopen}>다시 열기</button></div>
+          </>
+        ) : (
+          <>
+            <h3 className="home-title">{label(month)} 정산</h3>
+            <p className="hint">달이 끝나면 지난달과 비교해 보고, 잘한 점·아쉬운 점·다음 달 목표를 적어 마감해요. 마감한 달은 실수로 고쳐지지 않게 잠겨요.</p>
+            <button onClick={() => setSettle(true)}>{label(month)} 정산하기</button>
+          </>
+        )}
+      </div>
+
+      <MonthHistory months={months} onPick={setMonth} />
+
+      {edit && (
+        <Modal title={`${edit.id ? '내역 고치기' : edit.kind === 'expense' ? '지출' : '수입'}`} onClose={() => setEdit(null)}>
+          <div className="seg kind">
+            <button className={edit.kind === 'expense' ? 'on' : ''} onClick={() => setEdit({ ...edit, kind: 'expense', category: o.expense[0]?.name ?? '' })}>지출</button>
+            <button className={edit.kind === 'income' ? 'on' : ''} onClick={() => setEdit({ ...edit, kind: 'income', category: o.income[0]?.name ?? '' })}>수입</button>
+          </div>
+          <Field label="금액 (원)"><input inputMode="numeric" autoFocus value={edit.amount ? Number(edit.amount.replace(/[^\d]/g, '')).toLocaleString('ko-KR') : ''} onChange={(e) => setEdit({ ...edit, amount: e.target.value })} /></Field>
+          <Field label="항목">
+            <div className="chips">
+              {(edit.kind === 'expense' ? o.expense : o.income).map((c) => (
+                <button key={c.id} type="button" className={edit.category === c.name ? 'chip on' : 'chip'} onClick={() => setEdit({ ...edit, category: c.name })}>{c.name}</button>
+              ))}
+            </div>
+          </Field>
+          <Field label="내용"><input value={edit.memo} onChange={(e) => setEdit({ ...edit, memo: e.target.value })} placeholder="예: 이마트 장보기" /></Field>
+          <div className="row">
+            <Field label="날짜"><input type="date" value={edit.date} onChange={(e) => setEdit({ ...edit, date: e.target.value })} /></Field>
+            <Field label="누구"><select value={edit.owner} onChange={(e) => setEdit({ ...edit, owner: e.target.value })}>{o.owners.map((x) => <option key={x.id}>{x.name}</option>)}</select></Field>
+          </div>
+          <div className="row">
+            <Field label="결제수단"><select value={edit.method} onChange={(e) => setEdit({ ...edit, method: e.target.value })}><option value="">-</option>{METHODS.map((m) => <option key={m}>{m}</option>)}</select></Field>
+            <label className="check"><input type="checkbox" checked={edit.fixed} onChange={(e) => setEdit({ ...edit, fixed: e.target.checked })} /> 매달 고정</label>
+          </div>
+          <div className="row">
+            <button onClick={save}>저장</button>
+            {edit.id && <button className="danger" onClick={() => remove(edit.id!)}>삭제</button>}
+          </div>
+        </Modal>
+      )}
+
+      {importing && <ImportModal owners={o.owners.map((x) => x.name)} expense={o.expense.map((x) => x.name)} income={o.income.map((x) => x.name)} defaultOwner={owner !== '전체' ? owner : o.owners[0]?.name ?? ''} onClose={() => setImporting(false)} onDone={(m) => { setImporting(false); if (m) setMonth(m); reload() }} />}
+      {settle && <SettleModal month={month} rec={rec} cur={summarize(rows)} prev={summarize(prevRows)} budgets={budgets} onClose={() => setSettle(false)} onDone={() => { setSettle(false); reload() }} />}
+      {setup && <OptionsModal opts={o.opts} onClose={() => { setSetup(false); o.reload() }} />}
+    </div>
+  )
+}
+
+const label = (m: string) => `${m.slice(0, 4)}년 ${Number(m.slice(5, 7))}월`
+const delta = (d: number) => (d === 0 ? '같음' : d > 0 ? `${man(d)}원 늘었어요` : `${man(-d)}원 줄었어요`)
+
+function MonthHistory({ months, onPick }: { months: LedgerMonth[]; onPick: (m: string) => void }) {
+  const done = months.filter((m) => m.summary).slice(0, 12)
+  if (!done.length) return null
+  const max = Math.max(1, ...done.map((m) => Math.max(m.summary!.income, m.summary!.expense)))
+  return (
+    <div className="card">
+      <h3 className="home-title">월별 흐름</h3>
+      <div className="chart-legend"><span><i className="sw actual" />수입</span><span><i className="sw exp" />지출</span></div>
+      <ul className="list month-hist">
+        {done.map((m) => (
+          <li key={m.id} onClick={() => onPick(m.month)}>
+            <span className="mh-label">{m.month.slice(2).replace('-', '.')}</span>
+            <span className="mh-bars">
+              <i className="mh-inc" style={{ width: `${(m.summary!.income / max) * 100}%` }} />
+              <i className="mh-exp" style={{ width: `${(m.summary!.expense / max) * 100}%` }} />
+            </span>
+            <span className="num mh-net">{m.summary!.income - m.summary!.expense >= 0 ? '+' : '−'}{man(Math.abs(m.summary!.income - m.summary!.expense))}</span>
+            <span className="hint">{m.rating ? '★'.repeat(m.rating) : ''}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+function SettleModal({ month, rec, cur, prev, budgets, onClose, onDone }: {
+  month: string; rec: LedgerMonth | null; cur: MonthSummary; prev: MonthSummary; budgets: Record<string, number>; onClose: () => void; onDone: () => void
+}) {
+  const family = useFamily()
+  const [rating, setRating] = useState(rec?.rating ?? 0)
+  const [good, setGood] = useState(rec?.good ?? '')
+  const [bad, setBad] = useState(rec?.bad ?? '')
+  const [goal, setGoal] = useState(rec?.next_goal ?? '')
+  const cats = [...new Set([...Object.keys(cur.byCat), ...Object.keys(prev.byCat)])]
+    .map((c) => ({ c, v: cur.byCat[c] ?? 0, p: prev.byCat[c] ?? 0, b: budgets[c] ?? 0 }))
+    .sort((a, b) => Math.abs(b.v - b.p) - Math.abs(a.v - a.p))
+  const overs = cats.filter((x) => x.b > 0 && x.v > x.b)
+  const save = async () => {
+    const row = { family_id: family.id, month, closed: true, rating: rating || null, good: good || null, bad: bad || null, next_goal: goal || null, summary: cur, closed_at: new Date().toISOString() }
+    const { error } = await supabase.from('ledger_months').upsert(row, { onConflict: 'family_id,month' })
+    if (error) return alert(error.message)
+    onDone()
+  }
+  return (
+    <Modal title={`${label(month)} 정산`} onClose={onClose}>
+      <table className="log-table settle-table">
+        <thead><tr><th></th><th>이번 달</th><th>지난달</th><th>차이</th></tr></thead>
+        <tbody>
+          <tr><td>수입</td><td>{man(cur.income)}</td><td>{man(prev.income)}</td><td>{sign(cur.income - prev.income)}</td></tr>
+          <tr><td>지출</td><td>{man(cur.expense)}</td><td>{man(prev.expense)}</td><td className={cur.expense > prev.expense ? 'neg' : 'pos'}>{sign(cur.expense - prev.expense)}</td></tr>
+          <tr><td><b>남은 돈</b></td><td><b>{man(cur.income - cur.expense)}</b></td><td>{man(prev.income - prev.expense)}</td><td>{sign(cur.income - cur.expense - (prev.income - prev.expense))}</td></tr>
+        </tbody>
+      </table>
+      {cats.length > 0 && (
+        <>
+          <p className="hint" style={{ marginBottom: 4 }}>항목별 변화 (많이 바뀐 순)</p>
+          <table className="log-table settle-table">
+            <tbody>
+              {cats.slice(0, 8).map((x) => (
+                <tr key={x.c}><td>{x.c}{x.b > 0 && x.v > x.b && <small className="neg"> 예산 초과</small>}</td><td>{man(x.v)}</td><td>{man(x.p)}</td><td className={x.v > x.p ? 'neg' : 'pos'}>{sign(x.v - x.p)}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
+      {overs.length > 0 && <p className="hint">예산을 넘은 항목: {overs.map((x) => x.c).join(', ')}</p>}
+      <Field label="이번 달 평가">
+        <div className="stars">
+          {[1, 2, 3, 4, 5].map((n) => <button key={n} type="button" aria-label={`${n}점`} className={n <= rating ? 'star on' : 'star'} onClick={() => setRating(n)}>★</button>)}
+        </div>
+      </Field>
+      <Field label="잘한 점"><textarea rows={2} value={good} onChange={(e) => setGood(e.target.value)} /></Field>
+      <Field label="아쉬운 점"><textarea rows={2} value={bad} onChange={(e) => setBad(e.target.value)} /></Field>
+      <Field label="다음 달 목표"><textarea rows={2} value={goal} onChange={(e) => setGoal(e.target.value)} placeholder="예: 외식 30만원 이하" /></Field>
+      <button onClick={save}>정산 마감</button>
+    </Modal>
+  )
+}
+const sign = (d: number) => (d === 0 ? '0' : `${d > 0 ? '+' : '−'}${man(Math.abs(d))}`)
+
+function ImportModal({ owners, expense, income, defaultOwner, onClose, onDone }: {
+  owners: string[]; expense: string[]; income: string[]; defaultOwner: string; onClose: () => void; onDone: (month?: string) => void
+}) {
+  const family = useFamily()
+  const [owner, setOwner] = useState(defaultOwner)
+  const [rows, setRows] = useState<(ImportRow & { category: string; keep: boolean; dup: boolean })[] | null>(null)
+  const [info, setInfo] = useState('')
+  const [busy, setBusy] = useState('')
+
+  const onFile = async (f: File | undefined) => {
+    if (!f) return
+    setBusy('파일 읽는 중…'); setInfo('')
+    try {
+      const { rows: parsed, skipped, columns } = await parseStatement(f)
+      if (!parsed.length) throw new Error('읽을 수 있는 거래가 없어요.')
+      // 이미 있는 내역(같은 날짜·금액·내용)은 빼기
+      const dates = parsed.map((r) => r.date).sort()
+      const { data: have } = await supabase.from('ledger_entries').select('date,amount,memo').eq('family_id', family.id).gte('date', dates[0]).lte('date', dates[dates.length - 1])
+      const seen = new Set((have ?? []).map((h) => `${h.date}|${h.amount}|${h.memo ?? ''}`))
+      let list = parsed.map((r) => {
+        const dup = seen.has(`${r.date}|${r.amount}|${r.memo}`)
+        return { ...r, category: ruleCategory(r.memo, r.kind, r.kind === 'expense' ? expense : income) ?? '', keep: !dup, dup }
+      })
+      setRows(list)
+      setInfo(`${parsed.length}건 읽음 (${columns})${skipped ? ` · 건너뜀 ${skipped}줄` : ''}`)
+      setBusy('AI가 항목을 고르는 중…')
+      const { data, error } = await supabase.functions.invoke('categorize-ledger', {
+        body: { items: list.map((r) => ({ text: r.memo, amount: r.amount, kind: r.kind })), expense, income },
+      })
+      if (!error && Array.isArray(data?.cats)) {
+        list = list.map((r, i) => {
+          const c = data.cats[i]
+          const ok = c && (r.kind === 'expense' ? expense : income).includes(c)
+          return ok ? { ...r, category: c } : r
+        })
+        setRows(list); setBusy('')
+      } else setBusy('AI 분류를 못 해서 가맹점 이름으로 대략 나눴어요. 필요하면 고쳐주세요.')
+    } catch (e) {
+      setBusy(''); setInfo(e instanceof Error ? e.message : String(e)); setRows(null)
+    }
+  }
+  const save = async () => {
+    if (!rows) return
+    const pick = rows.filter((r) => r.keep)
+    if (!pick.length) return alert('저장할 내역이 없어요.')
+    const { error } = await supabase.from('ledger_entries').insert(pick.map((r) => ({
+      family_id: family.id, date: r.date, kind: r.kind, amount: r.amount, category: r.category || null, owner, method: r.method, memo: r.memo || null, source: 'import',
+    })))
+    if (error) return alert(error.message)
+    const months = pick.map((r) => r.date.slice(0, 7)).sort()
+    onDone(months[months.length - 1])
+  }
+  const set = (i: number, p: Partial<NonNullable<typeof rows>[number]>) => setRows(rows!.map((r, j) => (j === i ? { ...r, ...p } : r)))
+  const kept = rows?.filter((r) => r.keep) ?? []
+
+  return (
+    <Modal title="카드·은행 내역 가져오기" onClose={onClose}>
+      <p className="hint">카드사·은행 앱에서 내려받은 엑셀(.xlsx, .xls)이나 CSV 파일을 올리세요. 날짜·금액·내용을 찾아 항목까지 자동으로 나눠요.</p>
+      <div className="row">
+        <Field label="누구 내역인가요?"><select value={owner} onChange={(e) => setOwner(e.target.value)}>{owners.map((x) => <option key={x}>{x}</option>)}</select></Field>
+        <Field label="파일"><input type="file" accept=".xlsx,.xls,.csv,.txt" onChange={(e) => onFile(e.target.files?.[0])} /></Field>
+      </div>
+      {info && <p className="hint">{info}</p>}
+      {busy && <p className="hint">{busy}</p>}
+      {rows && (
+        <>
+          <div className="table-wrap import-table">
+            <table className="log-table">
+              <thead><tr><th></th><th>날짜</th><th>내용</th><th>항목</th><th>금액</th></tr></thead>
+              <tbody>
+                {rows.map((r, i) => (
+                  <tr key={i} className={r.keep ? '' : 'off'}>
+                    <td><input type="checkbox" checked={r.keep} onChange={(e) => set(i, { keep: e.target.checked })} aria-label="가져오기" /></td>
+                    <td>{r.date.slice(5)}</td>
+                    <td className="memo">{r.memo}{r.dup && <small className="hint"> (이미 있음)</small>}</td>
+                    <td><select value={r.category} onChange={(e) => set(i, { category: e.target.value })}>{(r.kind === 'expense' ? expense : income).map((c) => <option key={c}>{c}</option>)}</select></td>
+                    <td className={r.kind === 'income' ? 'inc' : ''}>{r.kind === 'income' ? '+' : ''}{r.amount.toLocaleString('ko-KR')}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <button onClick={save}>{kept.length}건 저장</button>
+        </>
+      )}
+    </Modal>
+  )
+}
+
+function OptionsModal({ opts, onClose }: { opts: LedgerOption[]; onClose: () => void }) {
+  const family = useFamily()
+  const [list, setList] = useState(opts)
+  const [tab, setTab] = useState<LedgerOption['kind']>('expense')
+  const [name, setName] = useState('')
+  const cur = list.filter((x) => x.kind === tab).sort((a, b) => a.sort - b.sort)
+  const add = async () => {
+    if (!name.trim()) return
+    const { data, error } = await supabase.from('ledger_options').insert({ family_id: family.id, kind: tab, name: name.trim(), sort: cur.length }).select().single()
+    if (error) return alert(error.message.includes('duplicate') ? '이미 있어요.' : error.message)
+    setList([...list, data as LedgerOption]); setName('')
+  }
+  const del = async (x: LedgerOption) => {
+    if (!confirm(`"${x.name}"을(를) 지울까요? 이미 넣은 내역은 그대로 남아요.`)) return
+    await supabase.from('ledger_options').delete().eq('id', x.id); setList(list.filter((y) => y.id !== x.id))
+  }
+  const budget = async (x: LedgerOption, v: string) => {
+    const b = Number(v.replace(/[^\d]/g, '')) || null
+    await supabase.from('ledger_options').update({ budget: b }).eq('id', x.id)
+    setList(list.map((y) => (y.id === x.id ? { ...y, budget: b } : y)))
+  }
+  return (
+    <Modal title="항목·사람 설정" onClose={onClose}>
+      <div className="seg kind">
+        <button className={tab === 'expense' ? 'on' : ''} onClick={() => setTab('expense')}>지출 항목</button>
+        <button className={tab === 'income' ? 'on' : ''} onClick={() => setTab('income')}>수입 항목</button>
+        <button className={tab === 'owner' ? 'on' : ''} onClick={() => setTab('owner')}>사람</button>
+      </div>
+      {tab === 'expense' && <p className="hint">월 예산을 넣으면 항목별 막대에 예산선이 보이고, 정산 때 초과 항목을 알려줘요.</p>}
+      <ul className="list">
+        {cur.map((x) => (
+          <li key={x.id}>
+            <span>{x.name}</span>
+            <span className="row" style={{ alignItems: 'center' }}>
+              {tab === 'expense' && <input className="budget-input" inputMode="numeric" placeholder="월 예산" defaultValue={x.budget ? x.budget.toLocaleString('ko-KR') : ''} onBlur={(e) => budget(x, e.target.value)} />}
+              <button className="ghost" aria-label="삭제" onClick={() => del(x)}>✕</button>
+            </span>
+          </li>
+        ))}
+      </ul>
+      <div className="row">
+        <Field label="새로 추가"><input value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} /></Field>
+        <button onClick={add}>추가</button>
+      </div>
+    </Modal>
+  )
+}
