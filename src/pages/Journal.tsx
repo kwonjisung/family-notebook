@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useFamily, useRows } from '../lib/app'
 import { fmt, today } from '../lib/dates'
@@ -73,7 +74,7 @@ export default function Journal() {
 
   return (
     <div>
-      <PageHeader title="기록" action={<button onClick={() => { setAiStatus(''); setEdit({ date: today(), title: '', body: '', tags: '', person_ids: [], photo_ids: [] }) }}>+ 새 기록</button>} />
+      <PageHeader title="기록" action={<span className="row-gap"><Link to="/ssok" className="btn-link secondary">📸 쏙</Link><button onClick={() => { setAiStatus(''); setEdit({ date: today(), title: '', body: '', tags: '', person_ids: [], photo_ids: [] }) }}>+ 새 기록</button></span>} />
       <div className="row filters">
         <input placeholder="검색" value={q} onChange={(e) => setQ(e.target.value)} />
         <select value={tag} onChange={(e) => setTag(e.target.value)}>

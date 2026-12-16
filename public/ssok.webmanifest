@@ -1,0 +1,16 @@
+{
+  "name": "쏙",
+  "short_name": "쏙",
+  "description": "문서·사진을 바로 찍어 가족수첩 기록에 넣기",
+  "lang": "ko",
+  "start_url": "/ssok",
+  "scope": "/",
+  "display": "standalone",
+  "theme_color": "#141428",
+  "background_color": "#141428",
+  "icons": [
+    { "src": "/icon-ssok-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-ssok-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icon-ssok-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

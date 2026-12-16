@@ -19,6 +19,7 @@ export function Thumb({ photo, url, onClick, selected, onZoom }: {
       </button>
       {onClick && onZoom && <button type="button" className="zoom" onClick={onZoom} aria-label="크게 보기">🔍</button>}
       {photo.source === 'upload' && <span className="src-badge" title="직접 올린 사진">📤</span>}
+      {photo.source === 'ssok' && <span className="src-badge" title="쏙으로 저장">쏙</span>}
     </div>
   )
 }
@@ -52,7 +53,7 @@ export function Lightbox({ photos, index, onIndex, onClose, onRemove }: {
             <strong>{photo.filename ?? '사진'}</strong>
             <div className="hint">
               {photo.taken_at && `${fmt(photo.taken_at)} · `}{photo.width && photo.height ? `${photo.width}×${photo.height} · ` : ''}
-              {photo.source === 'upload' ? '📤 직접 올린 사진' : photo.full_path ? '🔗 구글포토에서 가져옴' : '🔗 구글포토 (작은 미리보기)'} · {index + 1}/{photos.length}
+              {photo.source === 'ssok' ? '쏙으로 저장한 고화질 사진' : photo.source === 'upload' ? '📤 직접 올린 사진' : photo.full_path ? '🔗 구글포토에서 가져옴' : '🔗 구글포토 (작은 미리보기)'} · {index + 1}/{photos.length}
             </div>
             {photo.source !== 'upload' && !photo.full_path && (
               <div className="hint">예전에 작은 미리보기로만 저장된 사진입니다. 구글포토에서 같은 사진을 다시 고르면 선명하게 바뀝니다.</div>

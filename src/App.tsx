@@ -16,6 +16,7 @@ import CalendarPage from './pages/Calendar'
 import House from './pages/House'
 import CarPage from './pages/Car'
 import LedgerPage from './pages/Ledger'
+import Ssok from './pages/Ssok'
 import VersionFooter from './components/VersionFooter'
 
 /** 아래 탭은 5개로 고정. 새 가정 기능은 '우리집'(pages/House.tsx)에 추가 */
@@ -42,12 +43,15 @@ function Nav() {
 
 function Shell() {
   const { session, loading, family } = useApp()
+  const { pathname } = useLocation()
   useEffect(() => { if (session && googleClientId) loadGis().catch(() => {}) }, [session])
 
   if (!configured) return <div className="center card">.env 파일에 Supabase 설정을 넣어주세요. README를 참고하세요.</div>
   if (loading) return <div className="center hint">불러오는 중…</div>
   if (!session) return <Login />
   if (!family) return <FamilySetup />
+  // 쏙은 아래 탭 없이 따로 열림
+  if (pathname === '/ssok') return <main className="ssok-main"><Ssok /></main>
 
   return (
     <div className="shell">

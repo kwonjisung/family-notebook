@@ -10,6 +10,12 @@ const SECTIONS: { title: string; items: { to: string; icon: string; label: strin
     ],
   },
   {
+    title: '빠른 저장',
+    items: [
+      { to: '/ssok', icon: '📸', label: '쏙', desc: '문서·사진 바로 찍어 기록에 넣기 (고화질)' },
+    ],
+  },
+  {
     title: '살림·관리',
     items: [
       { to: '/ledger', icon: '💰', label: '가계부', desc: '월별 수입·지출, 항목별 정리, 월 정산' },

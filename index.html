@@ -10,6 +10,18 @@
   </head>
   <body>
     <div id="root"></div>
+    <script>
+      // 쏙 주소로 열면 홈 화면 추가 시 '쏙' 이름·아이콘으로 저장
+      if (location.pathname.indexOf('/ssok') === 0) {
+        var h = document.head, m = h.querySelector('link[rel="manifest"]')
+        if (!m) { m = document.createElement('link'); m.rel = 'manifest'; h.appendChild(m) }
+        m.href = '/ssok.webmanifest'
+        h.querySelector('link[rel="apple-touch-icon"]').href = '/icon-ssok-192.png'
+        var t = document.createElement('meta'); t.name = 'apple-mobile-web-app-title'; t.content = '쏙'; h.appendChild(t)
+        var c = document.createElement('meta'); c.name = 'apple-mobile-web-app-capable'; c.content = 'yes'; h.appendChild(c)
+        document.title = '쏙'
+      }
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

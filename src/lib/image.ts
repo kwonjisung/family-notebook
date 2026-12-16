@@ -29,3 +29,11 @@ export async function makeVersions(source: Blob | ImageBitmap) {
   const [view, thumb] = await Promise.all([encode(bmp, VIEW_MAX, 0.8), encode(bmp, THUMB_MAX, 0.72)])
   return { view, thumb, width: bmp.width, height: bmp.height }
 }
+
+/** 쏙(문서·사진 빠른 저장): 원본에 가까운 화질. 긴 변 3000px, 92% (장당 약 1~1.5MB) */
+export const SSOK_MAX = 3000
+export async function makeSsokVersions(source: Blob | ImageBitmap) {
+  const bmp = source instanceof ImageBitmap ? source : await createImageBitmap(source, { imageOrientation: 'from-image' })
+  const [view, thumb] = await Promise.all([encode(bmp, SSOK_MAX, 0.92), encode(bmp, THUMB_MAX, 0.72)])
+  return { view, thumb, width: bmp.width, height: bmp.height }
+}

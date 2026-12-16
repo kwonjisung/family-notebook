@@ -28,7 +28,7 @@ export default function PhotoLibrary() {
   }
 
   const unlink = async (p: PhotoRef) => {
-    const msg = p.source === 'upload'
+    const msg = p.source !== 'google'
       ? '이 사진을 삭제할까요? 직접 올린 사진이라 앱에서 완전히 지워지고, 이 사진이 들어간 포토북 페이지도 함께 빠집니다.'
       : '이 사진 연결을 지울까요? 구글포토 원본은 지워지지 않고, 이 사진이 들어간 포토북 페이지는 함께 빠집니다.'
     if (!confirm(msg)) return
@@ -76,8 +76,8 @@ export default function PhotoLibrary() {
         <Modal title={detail.filename ?? '사진'} onClose={() => setDetail(null)}>
           {(big[detail.id] || urls[detail.thumb_path ?? '']) && <img className="detail-img" src={big[detail.id] || urls[detail.thumb_path ?? '']} alt="" />}
           <p>촬영: {fmt(detail.taken_at)} · {detail.width}×{detail.height} · {detail.mime_type}</p>
-          <p className="hint">{detail.source === 'upload' ? '📤 기기에서 직접 올린 사진입니다 (앱에 저장됨).' : (detail.full_path ? '🔗 구글포토에서 가져온 사진 · 원본은 구글포토에 있고 앱에는 보기용(1600px)이 저장되어 있습니다.' : '🔗 예전에 작은 미리보기로만 저장된 사진입니다. 구글포토에서 같은 사진을 다시 고르면 선명하게 바뀝니다.')}</p>
-          <div className="actions"><button className="danger" onClick={() => unlink(detail)}>{detail.source === 'upload' ? '삭제' : '연결 해제'}</button></div>
+          <p className="hint">{detail.source === 'ssok' ? '쏙으로 저장한 고화질 사진입니다 (긴 변 3000px, 앱에 저장됨).' : detail.source === 'upload' ? '📤 기기에서 직접 올린 사진입니다 (앱에 저장됨).' : (detail.full_path ? '🔗 구글포토에서 가져온 사진 · 원본은 구글포토에 있고 앱에는 보기용(1600px)이 저장되어 있습니다.' : '🔗 예전에 작은 미리보기로만 저장된 사진입니다. 구글포토에서 같은 사진을 다시 고르면 선명하게 바뀝니다.')}</p>
+          <div className="actions"><button className="danger" onClick={() => unlink(detail)}>{detail.source !== 'google' ? '삭제' : '연결 해제'}</button></div>
         </Modal>
       )}
     </div>

@@ -38,6 +38,7 @@ export default function Home() {
           <button className="w-round" aria-label="빠른 추가" onClick={() => setAddOpen(!addOpen)}>+</button>
           {addOpen && (
             <div className="quick-menu" onClick={() => setAddOpen(false)}>
+              <Link to="/ssok">📸 쏙 (바로 찍기)</Link>
               <Link to="/calendar">일정 추가</Link>
               <Link to="/journal">기록 쓰기</Link>
               <Link to="/ledger">가계부 쓰기</Link>

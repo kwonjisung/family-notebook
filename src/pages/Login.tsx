@@ -3,7 +3,7 @@ import { supabase } from '../lib/supabase'
 export default function Login() {
   const signIn = () => supabase.auth.signInWithOAuth({
     provider: 'google',
-    options: { redirectTo: window.location.origin },
+    options: { redirectTo: window.location.origin + (window.location.pathname.startsWith('/ssok') ? '/ssok' : '') },
   })
   return (
     <div className="center">

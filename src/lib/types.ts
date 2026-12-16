@@ -10,7 +10,7 @@ export type Anniversary = { id: string; family_id: string; title: string; date: 
 
 export type PhotoRef = {
   id: string; family_id: string; google_media_id: string | null; taken_at: string | null
-  source?: 'google' | 'upload'; full_path?: string | null
+  source?: 'google' | 'upload' | 'ssok'; full_path?: string | null
   filename: string | null; mime_type: string | null; width: number | null; height: number | null
   thumb_path: string | null
 }
