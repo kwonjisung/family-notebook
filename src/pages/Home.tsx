@@ -6,6 +6,7 @@ import type { Entry, Trip } from '../lib/types'
 import { PhotoStrip } from '../components/Photos'
 import { ItemList, useCalendarItems } from './Calendar'
 import MiniCalendar from '../components/MiniCalendar'
+import { CarSummary } from './Car'
 
 export default function Home() {
   const family = useFamily()
@@ -49,6 +50,8 @@ export default function Home() {
           ) : <p className="hint">다가오는 일정이 없습니다. <Link to="/calendar">일정 추가 →</Link></p>}
         </section>
       )}
+
+      <CarSummary />
 
       {nextTrip && (
         <section className="card">

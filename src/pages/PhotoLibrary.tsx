@@ -1,3 +1,4 @@
+import PhotoTabs from '../components/PhotoTabs'
 import { useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { useFamily, useRows } from '../lib/app'
@@ -39,6 +40,7 @@ export default function PhotoLibrary() {
 
   return (
     <div>
+      <PhotoTabs />
       <PageHeader title="구글포토 공유앨범" action={<button className="secondary" onClick={() => setLink({ title: '', url: '' })}>+ 링크</button>} />
       <p className="hint">구글포토 앱에서 앨범 → 공유 → 링크 복사 후 붙여넣으세요. 원본 사진은 이 링크로 봅니다.</p>
       <ul className="list card">

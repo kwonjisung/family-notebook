@@ -1,3 +1,4 @@
+import PhotoTabs from '../components/PhotoTabs'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
@@ -30,6 +31,7 @@ export function PhotobookList() {
 
   return (
     <div>
+      <PhotoTabs />
       <PageHeader title="포토북" action={<button onClick={() => setEdit({ title: '', description: '', trip_id: '' })}>+ 새 포토북</button>} />
       {!rows.length && <Empty>여행, 아이 성장, 명절… 주제별로 사진을 모아 포토북을 만들어보세요. 원본은 구글포토에 그대로 있습니다.</Empty>}
       <div className="cards">

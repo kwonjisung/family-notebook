@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { BrowserRouter, NavLink, Route, Routes } from 'react-router-dom'
+import { BrowserRouter, Link, Route, Routes, useLocation } from 'react-router-dom'
 import { AppProvider, useApp } from './lib/app'
 import { configured } from './lib/supabase'
 import { googleClientId, loadGis } from './lib/googlePhotos'
@@ -13,17 +13,31 @@ import { PhotobookList, PhotobookView } from './pages/Photobooks'
 import PhotoLibrary from './pages/PhotoLibrary'
 import Settings from './pages/Settings'
 import CalendarPage from './pages/Calendar'
+import House from './pages/House'
+import CarPage from './pages/Car'
 import VersionFooter from './components/VersionFooter'
 
+/** 아래 탭은 5개로 고정. 새 가정 기능은 '우리집'(pages/House.tsx)에 추가 */
 const NAV = [
-  { to: '/', label: '홈', icon: '🏠' },
-  { to: '/calendar', label: '일정', icon: '📅' },
-  { to: '/people', label: '가족', icon: '👨‍👩‍👧' },
-  { to: '/journal', label: '기록', icon: '📝' },
-  { to: '/photobooks', label: '포토북', icon: '📖' },
-  { to: '/photos', label: '사진', icon: '📷' },
-  { to: '/settings', label: '설정', icon: '⚙️' },
+  { to: '/', label: '홈', icon: '🏠', match: ['/'] },
+  { to: '/calendar', label: '일정', icon: '📅', match: ['/calendar'] },
+  { to: '/journal', label: '기록', icon: '📝', match: ['/journal'] },
+  { to: '/photos', label: '사진', icon: '📷', match: ['/photos', '/photobooks'] },
+  { to: '/house', label: '우리집', icon: '🏡', match: ['/house', '/people', '/car', '/trips', '/settings'] },
 ]
+
+function Nav() {
+  const { pathname } = useLocation()
+  const on = (m: string[]) => m.some((p) => (p === '/' ? pathname === '/' : pathname === p || pathname.startsWith(p + '/')))
+  return (
+    <nav className="nav no-print">
+      <div className="brand">📒 가족수첩</div>
+      {NAV.map((n) => (
+        <Link key={n.to} to={n.to} className={on(n.match) ? 'active' : ''}><span>{n.icon}</span><small>{n.label}</small></Link>
+      ))}
+    </nav>
+  )
+}
 
 function Shell() {
   const { session, loading, family } = useApp()
@@ -36,12 +50,7 @@ function Shell() {
 
   return (
     <div className="shell">
-      <nav className="nav no-print">
-        <div className="brand">📒 가족수첩</div>
-        {NAV.map((n) => (
-          <NavLink key={n.to} to={n.to} end={n.to === '/'}><span>{n.icon}</span><small>{n.label}</small></NavLink>
-        ))}
-      </nav>
+      <Nav />
       <main>
         <Routes>
           <Route path="/" element={<Home />} />
@@ -54,6 +63,8 @@ function Shell() {
           <Route path="/photobooks/:id" element={<PhotobookView />} />
           <Route path="/photos" element={<PhotoLibrary />} />
           <Route path="/settings" element={<Settings />} />
+          <Route path="/house" element={<House />} />
+          <Route path="/car" element={<CarPage />} />
         </Routes>
         <VersionFooter />
       </main>
