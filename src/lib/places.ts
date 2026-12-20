@@ -9,10 +9,11 @@ export type Place = {
   highlights: string[]; tips: string | null; tags: string[]; memo: string | null
   status: 'want' | 'visited'; rating: number | null; visited_on: string | null
   sources: { title: string; url: string }[]; info_checked_at: string | null; created_at: string
+  lat: number | null; lng: number | null
 }
 
 /** 후보: 카카오 검색이면 phone·map_url까지 있음 */
-export type PlaceCandidate = { name: string; category: string; region: string; address: string; summary: string; phone?: string; map_url?: string }
+export type PlaceCandidate = { name: string; category: string; region: string; address: string; summary: string; phone?: string; map_url?: string; lat?: number | null; lng?: number | null }
 export type PlaceDetail = {
   name: string; category: string; region: string; address: string; phone: string; hours: string; website: string
   summary: string; highlights: string[]; tips: string; tags: string[]; sources: { title: string; url: string }[]
@@ -35,6 +36,10 @@ export const searchPlaces = (query: string) =>
 
 export const placeDetail = (name: string, address: string, hint?: string) =>
   call<PlaceDetail>({ mode: 'detail', name, address, hint })
+
+/** 지도 보기: 좌표 없는 장소들의 좌표 찾기 (카카오 주소 검색) */
+export const geocodePlaces = (items: { id: string; name: string; address: string | null }[]) =>
+  call<{ coords: { id: string; lat: number; lng: number }[] }>({ mode: 'geocode', items })
 
 const q = (p: { name: string; address?: string | null }) => encodeURIComponent(`${p.name} ${p.address ?? ''}`.trim())
 export const naverMap = (p: { name: string; address?: string | null }) => `https://map.naver.com/p/search/${q(p)}`

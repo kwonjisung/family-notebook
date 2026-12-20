@@ -590,3 +590,8 @@ a.widget:hover { border-color: rgba(var(--tint), .28); }
 .place-rate .ghost { color: var(--accent); font-size: 1.3rem; padding: 0 2px; }
 .place-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .place-actions button { flex: 1 1 auto; }
+.place-mode { margin-left: auto; }
+.pmap { height: min(65vh, 560px); border-radius: 20px; overflow: hidden; border: 1px solid var(--glass-border); margin-bottom: 12px; z-index: 0; }
+.pmap-pin { background: none; border: 0; }
+.pmap-dot { display: flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 50%; background: #fff; border: 2px solid var(--accent); box-shadow: 0 2px 6px #0005; font-size: 18px; }
+.pmap-dot.visited { border-color: #6aabf1; opacity: .85; }

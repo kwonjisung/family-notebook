@@ -77,14 +77,47 @@ async function kakaoSearch(key: string, q: string) {
     name: x.place_name, category: KAKAO_CAT[x.category_group_code] ?? '기타',
     region: (x.address_name ?? '').split(' ').slice(1, 3).join(' '),
     address: x.road_address_name || x.address_name || '', phone: x.phone ?? '',
-    summary: (x.category_name ?? '').split(' > ').slice(-2).join(' · '), map_url: x.place_url ?? '',
+    summary: (x.category_name ?? '').split(' > ').slice(-2).join(' · '), map_url: (x.place_url ?? '').replace(/^http:/, 'https:'),
+    lat: Number(x.y) || null, lng: Number(x.x) || null,
   }))
+}
+
+// 주소(또는 이름)를 좌표로: 카카오 주소 검색 → 안 되면 키워드 검색
+async function kakaoGeocode(key: string, address: string, name: string) {
+  const h = { headers: { Authorization: `KakaoAK ${key}` } }
+  if (address) {
+    const r = await fetch(`https://dapi.kakao.com/v2/local/search/address.json?size=1&query=${encodeURIComponent(address)}`, h)
+    if (r.ok) {
+      const d = await r.json() as { documents: { x: string; y: string }[] }
+      if (d.documents[0]) return { lat: Number(d.documents[0].y), lng: Number(d.documents[0].x) }
+    }
+  }
+  const q = [name, address].filter(Boolean).join(' ')
+  if (!q) return null
+  const r = await fetch(`https://dapi.kakao.com/v2/local/search/keyword.json?size=1&query=${encodeURIComponent(q)}`, h)
+  if (!r.ok) throw new Error(`kakao ${r.status}`)
+  const d = await r.json() as { documents: { x: string; y: string }[] }
+  return d.documents[0] ? { lat: Number(d.documents[0].y), lng: Number(d.documents[0].x) } : null
 }
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors })
   try {
-    const body = await req.json() as { mode: 'search' | 'detail'; query?: string; name?: string; address?: string; hint?: string }
+    const body = await req.json() as { mode: 'search' | 'detail' | 'geocode'; query?: string; name?: string; address?: string; hint?: string }
+    // 지도 보기: 저장한 장소들의 좌표 (최대 50곳)
+    if (body.mode === 'geocode') {
+      const key = Deno.env.get('KAKAO_REST_KEY')
+      if (!key) return json({ error: 'KAKAO_REST_KEY가 설정되지 않았습니다' }, 500)
+      const items = (Array.isArray((body as { items?: unknown }).items) ? (body as { items: { id: string; name?: string; address?: string }[] }).items : []).slice(0, 50)
+      const out: { id: string; lat: number; lng: number }[] = []
+      for (const it of items) {
+        try {
+          const c = await kakaoGeocode(key, String(it.address ?? '').slice(0, 200), String(it.name ?? '').slice(0, 100))
+          if (c) out.push({ id: it.id, ...c })
+        } catch (e) { console.log('geocode 실패', String(e)) }
+      }
+      return json({ coords: out })
+    }
     const detail = body.mode === 'detail'
     const clip = (s: unknown, n: number) => String(s ?? '').trim().slice(0, n)
     let prompt: string
