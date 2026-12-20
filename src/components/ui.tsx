@@ -1,13 +1,16 @@
 import type { ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 
+/** 팝업. 왼쪽 메뉴처럼 blur·transform이 걸린 칸 안에서 열어도 화면 전체에 뜨도록 body에 바로 붙입니다. */
 export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
-  return (
+  return createPortal(
     <div className="modal-bg" onClick={onClose}>
       <div className="modal" onClick={(e) => e.stopPropagation()}>
         <header><h2>{title}</h2><button className="ghost" onClick={onClose} aria-label="닫기">✕</button></header>
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
 
