@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { BrowserRouter, Link, Route, Routes, useLocation } from 'react-router-dom'
 import { AppProvider, useApp } from './lib/app'
 import { configured } from './lib/supabase'
@@ -23,6 +23,7 @@ import Places from './pages/Places'
 import RealEstate from './pages/RealEstate'
 import VersionFooter from './components/VersionFooter'
 import WhatsNew from './components/WhatsNew'
+import RecordMenu from './components/RecordMenu'
 import { syncThemeFromAccount } from './lib/theme'
 
 /** 아래 탭은 5개로 고정. 새 가정 기능은 '우리집'(pages/House.tsx)에 추가 */
@@ -36,13 +37,25 @@ const NAV = [
 
 function Nav() {
   const { pathname } = useLocation()
+  const [menu, setMenu] = useState<DOMRect | null>(null)
+  useEffect(() => setMenu(null), [pathname])
   const on = (m: string[]) => m.some((p) => (p === '/' ? pathname === '/' : pathname === p || pathname.startsWith(p + '/')))
   return (
     <nav className="nav no-print">
       <div className="brand">📒 가족수첩</div>
-      {NAV.map((n) => (
-        <Link key={n.to} to={n.to} className={on(n.match) ? 'active' : ''}><span>{n.icon}</span><small>{n.label}</small></Link>
-      ))}
+      {NAV.map((n) => {
+        const active = on(n.match)
+        // 기록 탭: 이미 기록·갈만한 곳·여행 화면이면 한 번 더 눌렀을 때 하위 메뉴를 펼침
+        const isRec = n.to === '/journal'
+        return (
+          <Link key={n.to} to={n.to} className={`${active ? 'active' : ''} ${isRec ? 'rec-nav' : ''}`}
+            aria-haspopup={isRec ? 'menu' : undefined}
+            onClick={isRec && active ? (e) => { e.preventDefault(); setMenu(menu ? null : e.currentTarget.getBoundingClientRect()) } : undefined}>
+            <span>{n.icon}</span><small>{n.label}{isRec && active && <i className="rec-caret" aria-hidden="true">▴</i>}</small>
+          </Link>
+        )
+      })}
+      {menu && <RecordMenu anchor={menu} onClose={() => setMenu(null)} />}
       <VersionFooter place="nav" />
     </nav>
   )
