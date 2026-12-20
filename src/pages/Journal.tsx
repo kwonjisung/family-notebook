@@ -5,6 +5,7 @@ import { useFamily, useRows } from '../lib/app'
 import { fmt, today } from '../lib/dates'
 import type { Entry, Person } from '../lib/types'
 import { Empty, Field, Modal, PageHeader } from '../components/ui'
+import RecordTabs from '../components/RecordTabs'
 import { PhotoField, PhotoStrip } from '../components/Photos'
 import { analyzeDocs } from '../lib/analyze'
 
@@ -74,6 +75,7 @@ export default function Journal() {
 
   return (
     <div>
+      <RecordTabs />
       <PageHeader title="기록" action={<span className="row-gap"><Link to="/ssok" className="btn-link secondary">📸 쏙</Link><button onClick={() => { setAiStatus(''); setEdit({ date: today(), title: '', body: '', tags: '', person_ids: [], photo_ids: [] }) }}>+ 새 기록</button></span>} />
       <div className="row filters">
         <input placeholder="검색" value={q} onChange={(e) => setQ(e.target.value)} />

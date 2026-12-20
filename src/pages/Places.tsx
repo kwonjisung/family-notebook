@@ -1,5 +1,5 @@
 /**
- * 우리집 › 갈만한 곳 (/places): 나중에 가 보고 싶은 곳을 모아 두고 골라 쓰기
+ * 기록 › 갈만한 곳 (/places): 나중에 가 보고 싶은 곳을 모아 두고 골라 쓰기
  * - 장소 이름이나 핵심만 적으면 후보를 찾아 "이 장소가 맞나요?" 확인
  * - 확인한 장소의 주소·전화·영업시간·핵심 정보·알아둘 점을 AI가 채워 줌 (저장 전에 고칠 수 있음)
  * - 가볼 곳 / 다녀온 곳(별점), 일정에 넣기, 여행 세부 일정에 넣기
@@ -10,6 +10,7 @@ import { useFamily, useRows } from '../lib/app'
 import { today } from '../lib/dates'
 import type { Trip } from '../lib/types'
 import { Empty, Field, Modal, PageHeader } from '../components/ui'
+import RecordTabs from '../components/RecordTabs'
 import {
   CAT_ICON, PLACE_CATS, kakaoMap, naverMap, placeDetail, searchPlaces,
   type Place, type PlaceCandidate, type PlaceDetail,
@@ -147,6 +148,7 @@ export default function Places() {
 
   return (
     <div>
+      <RecordTabs />
       <PageHeader title="📍 갈만한 곳" action={<button onClick={() => setAdd({ step: 'query', query: '', memo: '' })}>+ 장소</button>} />
       <div className="chips place-tabs">
         <button className={`chip ${tab === 'want' ? 'on' : ''}`} onClick={() => { setTab('want'); setCat('전체') }}>가볼 곳 {counts.want}</button>

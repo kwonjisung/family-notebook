@@ -5,6 +5,7 @@ import { useFamily, useRows } from '../lib/app'
 import { fmt } from '../lib/dates'
 import type { AlbumLink, Trip, TripItem, TripItemKind } from '../lib/types'
 import { Empty, Field, Modal, PageHeader, clean } from '../components/ui'
+import RecordTabs from '../components/RecordTabs'
 
 const blankTrip = { title: '', destination: '', start_date: '', end_date: '', notes: '', album_link_id: null as string | null }
 
@@ -23,6 +24,7 @@ export function TripList() {
 
   return (
     <div>
+      <RecordTabs />
       <PageHeader title="여행" action={<button onClick={() => setEdit({ ...blankTrip })}>+ 새 여행</button>} />
       {!rows.length && <Empty>계획 중인 여행이나 다녀온 여행을 추가해보세요.</Empty>}
       <div className="cards">
