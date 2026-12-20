@@ -605,3 +605,9 @@ a.widget:hover { border-color: rgba(var(--tint), .28); }
 .tprog-steps { list-style: none; padding: 0; margin: 0 0 6px; font-size: .85rem; color: var(--faint); display: flex; flex-direction: column; gap: 3px; }
 .tprog-steps .done { color: var(--muted); }
 .tprog-steps .now { color: var(--ink); font-weight: 600; }
+.place-bar { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
+.place-bar .place-search { margin: 0; flex: 1; }
+.place-bar .chip { white-space: nowrap; }
+.place-filter { display: flex; flex-direction: column; gap: 6px; padding: 12px; border-radius: 16px; background: var(--card); border: 1px solid var(--glass-border); margin-bottom: 12px; }
+.place-filter .place-cats { margin-bottom: 4px; }
+.place-reset { align-self: flex-start; color: var(--accent); padding: 0 4px; font-size: .85rem; }

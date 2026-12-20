@@ -49,6 +49,24 @@ export const placeDetail = (name: string, address: string, hint?: string) =>
 export const geocodePlaces = (items: { id: string; name: string; address: string | null }[]) =>
   call<{ coords: { id: string; lat: number; lng: number }[] }>({ mode: 'geocode', items })
 
+/** 주소에서 고르기 쉬운 지역 이름: 특별·광역시는 "서울"·"부산", 그 밖은 시·군 ("강릉", "제주", "가평") */
+export function areaOf(p: { address: string | null; region: string | null }) {
+  const t = (p.address || p.region || '').trim().split(/\s+/)
+  if (!t[0]) return ''
+  const metro = t[0].match(/^(서울|부산|대구|인천|광주|대전|울산|세종)/)
+  if (metro) return metro[1]
+  const sigun = (t[1] ?? '').replace(/(시|군)$/, '')
+  if (sigun === '광주') return '경기 광주' // 광주광역시와 구분
+  return sigun || t[0].replace(/(특별자치도|도)$/, '')
+}
+
+/** 두 좌표 사이 거리(km) */
+export function distKm(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
+  const r = Math.PI / 180, dLat = (b.lat - a.lat) * r, dLng = (b.lng - a.lng) * r
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLng / 2) ** 2
+  return 12742 * Math.asin(Math.sqrt(h))
+}
+
 const q = (p: { name: string; address?: string | null }) => encodeURIComponent(`${p.name} ${p.address ?? ''}`.trim())
 export const naverMap = (p: { name: string; address?: string | null }) => `https://map.naver.com/p/search/${q(p)}`
 export const kakaoMap = (p: { name: string; address?: string | null; map_url?: string | null }) => p.map_url || `https://map.kakao.com/link/search/${q(p)}`
