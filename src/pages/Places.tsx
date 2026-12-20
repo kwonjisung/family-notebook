@@ -4,7 +4,8 @@
  * - 확인한 장소의 주소·전화·영업시간·핵심 정보·알아둘 점을 AI가 채워 줌 (저장 전에 고칠 수 있음)
  * - 가볼 곳 / 다녀온 곳(별점), 일정에 넣기, 여행 세부 일정에 넣기
  */
-import { Suspense, lazy, useMemo, useState } from 'react'
+import { Suspense, lazy, useMemo, useRef, useState } from 'react'
+import TaskProgress from '../components/TaskProgress'
 import { supabase } from '../lib/supabase'
 import { useFamily, useRows } from '../lib/app'
 import { today } from '../lib/dates'
@@ -16,6 +17,7 @@ import {
   type Place, type PlaceCandidate, type PlaceDetail,
 } from '../lib/places'
 
+const DETAIL_STEPS = ['장소 확인', '웹에서 정보 찾기', '주소·연락처·영업시간 정리', '핵심 정보·알아둘 점 정리', '마무리']
 const PlaceMap = lazy(() => import('../components/PlaceMap'))
 
 type Draft = {
@@ -47,7 +49,7 @@ type AddStep =
   | { step: 'query'; query: string; memo: string; error?: string }
   | { step: 'searching'; query: string; memo: string }
   | { step: 'pick'; query: string; memo: string; candidates: PlaceCandidate[]; grounded: boolean }
-  | { step: 'filling'; name: string }
+  | { step: 'filling'; name: string; base: Draft }
 
 export default function Places() {
   const family = useFamily()
@@ -59,7 +61,9 @@ export default function Places() {
   const [add, setAdd] = useState<AddStep | null>(null)
   const [edit, setEdit] = useState<Draft | null>(null)
   const [view, setView] = useState<Place | null>(null)
-  const [busy, setBusy] = useState('')
+  const [busy, setBusy] = useState<Place | null>(null)
+  // 진행 중인 요청 번호. 그만두기를 누르면 올려서 늦게 온 결과를 버림
+  const run = useRef(0)
   const [toCal, setToCal] = useState<{ date: string; time: string } | null>(null)
   const [toTrip, setToTrip] = useState<{ trip_id: string; day: string } | null>(null)
   const [mode, setMode] = useState<'list' | 'map'>('list')
@@ -92,11 +96,14 @@ export default function Places() {
   const search = async (query: string, memo: string) => {
     if (!query.trim()) return
     setAdd({ step: 'searching', query, memo })
+    const id = ++run.current
     try {
       const r = await searchPlaces(query.trim())
+      if (id !== run.current) return
       if (!r.candidates.length) return setAdd({ step: 'query', query, memo, error: '찾지 못했어요. 지역 이름을 붙여 보세요 (예: 강릉 툇마루).' })
       setAdd({ step: 'pick', query, memo, candidates: r.candidates, grounded: r.grounded })
     } catch (e) {
+      if (id !== run.current) return
       setAdd({ step: 'query', query, memo, error: (e as Error).message })
     }
   }
@@ -104,23 +111,28 @@ export default function Places() {
     const base: Draft = c
       ? { ...blank, name: c.name, category: c.category, region: c.region, address: c.address, phone: c.phone ?? '', map_url: c.map_url ?? '', summary: c.summary, memo, lat: c.lat ?? null, lng: c.lng ?? null }
       : { ...blank, name: query.trim(), memo }
-    setAdd({ step: 'filling', name: base.name })
+    setAdd({ step: 'filling', name: base.name, base })
+    const id = ++run.current
     try {
       const x = await placeDetail(base.name, base.address, memo || undefined)
+      if (id !== run.current) return
       setEdit(merge(base, x, !!c?.phone || !!c?.map_url))
     } catch (e) {
+      if (id !== run.current) return
       alert(`자세한 정보를 채우지 못했어요: ${(e as Error).message}\n찾은 내용만 넣어 둘게요.`)
       setEdit(base)
     }
     setAdd(null)
   }
   const refresh = async (p: Place) => {
-    setBusy('정보를 새로 찾는 중…')
+    setBusy(p)
+    const id = ++run.current
     try {
       const x = await placeDetail(p.name, p.address ?? '')
+      if (id !== run.current) return
       setView(null); setEdit(merge(fromPlace(p), x, !!p.map_url))
-    } catch (e) { alert((e as Error).message) }
-    setBusy('')
+    } catch (e) { if (id === run.current) alert((e as Error).message) }
+    if (id === run.current) setBusy(null)
   }
 
   const save = async () => {
@@ -222,6 +234,7 @@ export default function Places() {
               onChange={(e) => setAdd({ step: 'query', query: add.query, memo: e.target.value })} />
           </Field>
           {add.step === 'query' && add.error && <p className="place-err">{add.error}</p>}
+          {add.step === 'searching' && <TaskProgress expected={4} steps={['장소 후보 찾기', '주소·전화 확인', '목록 정리']} />}
           <p className="hint">이름이나 핵심만 적으면 후보를 찾아 보여드려요. 맞는 곳을 고르면 주소·연락처·영업시간·핵심 정보를 채워요.</p>
           <div className="actions">
             {add.step === 'query' && add.error && <button className="secondary" onClick={() => confirm(null, add.memo, add.query)} disabled={!add.query.trim()}>그냥 이 이름으로</button>}
@@ -253,10 +266,16 @@ export default function Places() {
       )}
       {add?.step === 'filling' && (
         <Modal title="정보 채우는 중" onClose={() => {}}>
-          <p className="place-loading">🔎 <b>{add.name}</b>의 주소·연락처·영업시간·핵심 정보를 찾고 있어요…<br /><small className="hint">10~30초쯤 걸려요</small></p>
+          <TaskProgress title={`🔎 ${add.name}`} expected={25} steps={DETAIL_STEPS} />
+          <div className="actions"><button className="secondary" onClick={() => { run.current++; setEdit(add.base); setAdd(null) }}>그만하고 찾은 내용만 넣기</button></div>
         </Modal>
       )}
-      {busy && <Modal title="잠깐만요" onClose={() => {}}><p className="place-loading">{busy}</p></Modal>}
+      {busy && (
+        <Modal title="정보 새로 찾는 중" onClose={() => {}}>
+          <TaskProgress title={`🔎 ${busy.name}`} expected={25} steps={DETAIL_STEPS} />
+          <div className="actions"><button className="secondary" onClick={() => { run.current++; setBusy(null) }}>그만두기</button></div>
+        </Modal>
+      )}
 
       {/* ── 확인·수정 */}
       {edit && (

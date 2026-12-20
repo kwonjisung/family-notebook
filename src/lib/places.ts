@@ -21,11 +21,19 @@ export type PlaceDetail = {
   grounded: boolean
 }
 
-async function call<T>(body: Record<string, unknown>): Promise<T> {
-  const { data, error } = await supabase.functions.invoke('place-info', { body })
+/** 너무 오래 걸리면(기본 120초) 멈춘 것으로 보고 오류 */
+async function call<T>(body: Record<string, unknown>, timeoutSec = 120): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('응답이 너무 오래 걸려요. 잠시 뒤 다시 해 주세요')), timeoutSec * 1000) })
+  const { data, error } = await Promise.race([supabase.functions.invoke('place-info', { body }), timeout]).finally(() => clearTimeout(timer))
   if (error) {
     let msg = error.message
-    try { msg = (await (error as { context?: Response }).context?.json())?.error ?? msg } catch { /* noop */ }
+    const res = (error as { context?: Response }).context
+    try { msg = (await res?.clone().json())?.error ?? msg } catch {
+      // 함수가 JSON 없이 끝난 경우 (시간·자원 한도 등)
+      if (res?.status === 546 || res?.status === 504) msg = 'AI 응답이 너무 늦어 중간에 끊겼어요. 다시 해 주세요'
+      else if (res?.status) msg = `서버 오류 (${res.status}). 다시 해 주세요`
+    }
     throw new Error(msg)
   }
   return data as T
