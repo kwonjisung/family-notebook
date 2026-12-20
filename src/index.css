@@ -669,3 +669,8 @@ small.re-warn { font-size: .88rem; }
 .ref-add { cursor: pointer; font-size: 1.6rem; color: var(--muted); border: 1px dashed var(--line); }
 .ref-strip { display: flex; gap: 4px; align-items: center; }
 .ref-strip img, .ref-strip .thumb-ph { width: 44px; height: 44px; object-fit: cover; border-radius: 8px; background: var(--surface-2); display: grid; place-items: center; font-size: 1rem; }
+
+/* 부동산 조회 화면 (dev 037) */
+.re-dl { display: grid; grid-template-columns: max-content 1fr; gap: 8px 14px; margin: 8px 0 12px; }
+.re-dl dt { color: var(--muted); font-size: .88rem; }
+.re-dl dd { margin: 0; white-space: pre-wrap; word-break: break-word; }

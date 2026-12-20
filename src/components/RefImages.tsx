@@ -34,6 +34,13 @@ export function useImageUrls(imgs: RefImage[], kind: 'thumb' | 'full' = 'thumb')
   return urls
 }
 
+/** 큰 이미지를 새 탭으로 (서명 주소는 1시간) */
+export async function openImage(img: RefImage) {
+  const w = window.open('', '_blank')
+  const u = (await signThumbs([img.full], 'photos'))[img.full]
+  if (w && u) w.location.href = u
+}
+
 export default function RefImages({ familyId, value, onChange }: { familyId: string; value: RefImage[]; onChange: (v: RefImage[]) => void }) {
   const urls = useImageUrls(value)
   const [status, setStatus] = useState('')
@@ -61,11 +68,6 @@ export default function RefImages({ familyId, value, onChange }: { familyId: str
     setStatus(failed.length ? `${failed.length}장 실패 (${failed.join(', ')}). HEIC면 JPEG로 바꿔 주세요.` : '')
   }
 
-  const open = async (img: RefImage) => {
-    const w = window.open('', '_blank')
-    const u = (await signThumbs([img.full], 'photos'))[img.full]
-    if (w && u) w.location.href = u
-  }
 
   return (
     <div className="field">
@@ -73,7 +75,7 @@ export default function RefImages({ familyId, value, onChange }: { familyId: str
       <div className="ref-imgs">
         {value.map((img) => (
           <div key={img.full} className="ref-img">
-            <button type="button" className="thumb" onClick={() => open(img)} title={img.name}>{urls[img.thumb] ? <img src={urls[img.thumb]} alt={img.name ?? ''} /> : <span className="thumb-ph">🖼️</span>}</button>
+            <button type="button" className="thumb" onClick={() => openImage(img)} title={img.name}>{urls[img.thumb] ? <img src={urls[img.thumb]} alt={img.name ?? ''} /> : <span className="thumb-ph">🖼️</span>}</button>
             <button type="button" className="ref-x" aria-label="빼기" onClick={() => onChange(value.filter((x) => x.full !== img.full))}>✕</button>
           </div>
         ))}
@@ -93,6 +95,21 @@ export function RefThumbs({ images }: { images: RefImage[] }) {
     <div className="ref-strip">
       {shown.map((i) => urls[i.thumb] ? <img key={i.thumb} src={urls[i.thumb]} alt="" /> : <span key={i.thumb} className="thumb-ph">🖼️</span>)}
       {images.length > 4 && <small className="hint">+{images.length - 4}</small>}
+    </div>
+  )
+}
+
+/** 조회 화면용: 썸네일 격자, 누르면 크게 */
+export function RefGallery({ images }: { images: RefImage[] }) {
+  const urls = useImageUrls(images)
+  if (!images.length) return null
+  return (
+    <div className="ref-imgs">
+      {images.map((img) => (
+        <button key={img.full} type="button" className="thumb" onClick={() => openImage(img)} title={img.name}>
+          {urls[img.thumb] ? <img src={urls[img.thumb]} alt={img.name ?? ''} /> : <span className="thumb-ph">🖼️</span>}
+        </button>
+      ))}
     </div>
   )
 }

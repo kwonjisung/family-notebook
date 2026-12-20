@@ -10,7 +10,7 @@ import { supabase } from '../lib/supabase'
 import { useFamily, useRows } from '../lib/app'
 import { fmt, today } from '../lib/dates'
 import { Empty, Field, Modal, PageHeader, clean } from '../components/ui'
-import RefImages, { RefThumbs, discardNew, purgeRemoved, removeImageFiles, type RefImage } from '../components/RefImages'
+import RefImages, { RefGallery, RefThumbs, discardNew, purgeRemoved, removeImageFiles, type RefImage } from '../components/RefImages'
 
 export type Property = {
   id: string; family_id: string; name: string; kind: string; usage: string; address: string | null
@@ -72,6 +72,8 @@ export default function RealEstate() {
   const [pEdit, setPEdit] = useState<PDraft | null>(null)
   const [lEdit, setLEdit] = useState<LDraft | null>(null)
   const [showEnded, setShowEnded] = useState(false)
+  // 카드를 누르면 먼저 조회 화면, '편집'을 눌러야 수정
+  const [view, setView] = useState<{ type: 'p' | 'l'; id: string } | null>(null)
   // 참고 이미지: 열 때 목록(before)과 지금 목록(now)
   const [imgs, setImgs] = useState<{ before: RefImage[]; now: RefImage[] }>({ before: [], now: [] })
   const startImgs = (list: RefImage[] | null | undefined) => setImgs({ before: list ?? [], now: list ?? [] })
@@ -117,7 +119,7 @@ export default function RealEstate() {
   }
   const removeProp = async () => {
     if (!pEdit?.id || !confirm('이 부동산을 지울까요?')) return
-    await supabase.from('properties').delete().eq('id', pEdit.id); removeImageFiles([...imgs.before, ...imgs.now.filter((n) => !imgs.before.some((b) => b.full === n.full))]); setPEdit(null); props.reload(); leases.reload()
+    await supabase.from('properties').delete().eq('id', pEdit.id); removeImageFiles([...imgs.before, ...imgs.now.filter((n) => !imgs.before.some((b) => b.full === n.full))]); setPEdit(null); setView(null); props.reload(); leases.reload()
   }
 
   // ---------- 계약 저장 ----------
@@ -159,7 +161,7 @@ export default function RealEstate() {
   const removeLease = async () => {
     if (!lEdit?.id || !confirm('이 계약을 지울까요? (달력의 만료일 일정도 함께 지워요)')) return
     if (lEdit.event_id) await supabase.from('events').delete().eq('id', String(lEdit.event_id))
-    await supabase.from('leases').delete().eq('id', lEdit.id); removeImageFiles([...imgs.before, ...imgs.now.filter((n) => !imgs.before.some((b) => b.full === n.full))]); setLEdit(null); leases.reload()
+    await supabase.from('leases').delete().eq('id', lEdit.id); removeImageFiles([...imgs.before, ...imgs.now.filter((n) => !imgs.before.some((b) => b.full === n.full))]); setLEdit(null); setView(null); leases.reload()
   }
 
   const leaseTitle = (l: Lease) => l.address || props.rows.find((p) => p.id === l.property_id)?.name || (l.role === 'tenant' ? '사는 집' : '세 준 집')
@@ -170,7 +172,7 @@ export default function RealEstate() {
     const gain = p.current_value != null && p.purchase_price != null ? p.current_value - p.purchase_price : null
     const myLeases = activeLeases.filter((l) => l.property_id === p.id && l.role === 'landlord')
     return (
-      <button key={p.id} className="card re-card" onClick={() => { startImgs(p.images); setPEdit(openProp(p)) }}>
+      <button key={p.id} className="card re-card" onClick={() => setView({ type: 'p', id: p.id })}>
         <div className="re-head">
           <b>{p.name}</b>
           <span className="badge">{p.kind} · {p.sold ? '매도' : p.usage}</span>
@@ -197,7 +199,7 @@ export default function RealEstate() {
       { ok: l.insured, label: '보증보험' },
     ] : []
     return (
-      <button key={l.id} className="card re-card" onClick={() => { startImgs(l.images); setLEdit(openLease(l)) }}>
+      <button key={l.id} className="card re-card" onClick={() => setView({ type: 'l', id: l.id })}>
         <div className="re-head">
           <b>{leaseTitle(l)}</b>
           <span className="badge">{l.role === 'tenant' ? '우리가 세입자' : '우리가 집주인'} · {l.kind}</span>
@@ -265,6 +267,58 @@ export default function RealEstate() {
           )}
         </>
       )}
+
+      {view && !P && !L && (() => {
+        if (view.type === 'p') {
+          const p = props.rows.find((x) => x.id === view.id)
+          if (!p) return null
+          const gain = p.current_value != null && p.purchase_price != null ? p.current_value - p.purchase_price : null
+          const tenants = leases.rows.filter((l) => l.property_id === p.id && !l.ended)
+          return (
+            <Modal title={p.name} onClose={() => setView(null)}>
+              <p className="hint" style={{ marginTop: 0 }}>{p.kind} · {p.sold ? '매도함' : p.usage}</p>
+              <dl className="re-dl">
+                <Info label="주소" value={p.address} />
+                <Info label="명의" value={p.owner_name && `${p.owner_name}${p.share ? ` (${p.share})` : ''}`} />
+                <Info label="전용면적" value={p.area_m2 && `${p.area_m2}㎡ (${m2py(p.area_m2)}평)`} />
+                <Info label="매수" value={(p.purchase_date || p.purchase_price != null) && [fmt(p.purchase_date), p.purchase_price != null && eok(p.purchase_price)].filter(Boolean).join(' · ')} />
+                <Info label="현재 시세" value={p.current_value != null && `${eok(p.current_value)}${p.value_date ? ` (${fmt(p.value_date)} 기준)` : ''}`} />
+                <Info label="매수 대비" value={gain != null && `${gain >= 0 ? '+' : ''}${eok(gain)}`} />
+                <Info label="대출" value={p.loan_amount != null && [eok(p.loan_amount), p.loan_bank, p.loan_rate != null && `금리 ${p.loan_rate}%`].filter(Boolean).join(' · ')} />
+                <Info label="월 상환" value={p.loan_monthly != null && eok(p.loan_monthly)} />
+                <Info label="대출 만기" value={p.loan_end && fmt(p.loan_end)} />
+                <Info label="세입자 계약" value={tenants.length > 0 && tenants.map((l) => `${l.kind} ${eok(l.deposit)}${l.end_date ? ` · ${fmt(l.end_date)} 만기` : ''}`).join(', ')} />
+                <Info label="메모" value={p.memo} />
+              </dl>
+              <RefGallery images={p.images ?? []} />
+              <div className="actions"><button onClick={() => { startImgs(p.images); setPEdit(openProp(p)) }}>편집</button></div>
+            </Modal>
+          )
+        }
+        const l = leases.rows.find((x) => x.id === view.id)
+        if (!l) return null
+        const t = leaseTiming(l)
+        return (
+          <Modal title={leaseTitle(l)} onClose={() => setView(null)}>
+            <p className="hint" style={{ marginTop: 0 }}>{l.role === 'tenant' ? '우리가 세입자' : '우리가 집주인'} · {l.kind}{l.ended ? ' · 끝난 계약' : ''}</p>
+            <dl className="re-dl">
+              <Info label="보증금" value={eok(l.deposit)} />
+              <Info label="월세" value={l.monthly_rent ? eok(l.monthly_rent) : null} />
+              <Info label="기간" value={(l.start_date || l.end_date) && `${fmt(l.start_date)} ~ ${fmt(l.end_date)}${t && !l.ended ? ` (${t.left >= 0 ? `D-${t.left}` : `D+${-t.left}`})` : ''}`} />
+              <Info label="갱신 알림 기간" value={t && !l.ended && `${fmt(t.from)} ~ ${fmt(t.to)} · ${t.note}`} />
+              <Info label="계약일" value={l.contract_date && fmt(l.contract_date)} />
+              <Info label={l.role === 'tenant' ? '집주인' : '세입자'} value={[l.counterparty, l.counterparty_phone].filter(Boolean).join(' · ')} />
+              <Info label="중개사무소" value={l.agent} />
+              {l.role === 'tenant' && <Info label="보증금 지키기" value={[`전입신고 ${l.move_in_reported ? '✓' : '안 함'}`, `확정일자 ${l.fixed_date ? fmt(l.fixed_date) : '없음'}`, `보증보험 ${l.insured ? (l.insurance_end ? `✓ ${fmt(l.insurance_end)}까지` : '✓') : '없음'}`].join(' · ')} />}
+              <Info label="갱신청구권" value={l.renewal_used ? '사용한 계약' : null} />
+              <Info label="달력" value={l.event_id ? '만료일이 일정에 있어요' : null} />
+              <Info label="메모" value={l.memo} />
+            </dl>
+            <RefGallery images={l.images ?? []} />
+            <div className="actions"><button onClick={() => { startImgs(l.images); setLEdit(openLease(l)) }}>편집</button></div>
+          </Modal>
+        )
+      })()}
 
       {P && (
         <Modal title={P.id ? '부동산 수정' : '새 부동산'} onClose={closeP}>
@@ -359,6 +413,12 @@ export default function RealEstate() {
       )}
     </div>
   )
+}
+
+/** 조회 화면 한 줄 (값이 없으면 숨김) */
+function Info({ label, value }: { label: string; value: string | number | false | null | undefined | 0 }) {
+  if (value === null || value === undefined || value === false || value === '' || value === 0) return null
+  return <><dt>{label}</dt><dd>{value}</dd></>
 }
 
 function Stat({ label, value, sub }: { label: string; value: string; sub?: string }) {
