@@ -24,7 +24,7 @@ export type Lease = {
   counterparty: string | null; counterparty_phone: string | null; agent: string | null
   deposit: number | null; monthly_rent: number | null; contract_date: string | null; start_date: string | null; end_date: string | null
   move_in_reported: boolean; fixed_date: string | null; insured: boolean; insurance_end: string | null
-  renewal_used: boolean; ended: boolean; memo: string | null; images: RefImage[] | null
+  renewal_used: boolean; ended: boolean; memo: string | null; images: RefImage[] | null; event_id: string | null
 }
 
 const KINDS = ['아파트', '빌라', '오피스텔', '주택', '토지', '상가', '기타']
@@ -121,11 +121,11 @@ export default function RealEstate() {
   }
 
   // ---------- 계약 저장 ----------
-  const newLease = (role: 'tenant' | 'landlord' = 'tenant'): LDraft => ({ role, kind: '전세', property_id: '', address: '', counterparty: '', counterparty_phone: '', agent: '', deposit: '', monthly_rent: '', contract_date: '', start_date: today(), end_date: addMonths(today(), 24), move_in_reported: false, fixed_date: '', insured: false, insurance_end: '', renewal_used: false, ended: false, memo: '' })
+  const newLease = (role: 'tenant' | 'landlord' = 'tenant'): LDraft => ({ role, kind: '전세', property_id: '', address: '', counterparty: '', counterparty_phone: '', agent: '', deposit: '', monthly_rent: '', contract_date: '', start_date: today(), end_date: addMonths(today(), 24), move_in_reported: false, fixed_date: '', insured: false, insurance_end: '', renewal_used: false, ended: false, memo: '', on_calendar: true })
   const openLease = (l: Lease): LDraft => ({
     id: l.id, role: l.role, kind: l.kind, property_id: l.property_id ?? '', address: l.address ?? '', counterparty: l.counterparty ?? '', counterparty_phone: l.counterparty_phone ?? '',
     agent: l.agent ?? '', deposit: toMan(l.deposit), monthly_rent: toMan(l.monthly_rent), contract_date: l.contract_date ?? '', start_date: l.start_date ?? '', end_date: l.end_date ?? '',
-    move_in_reported: l.move_in_reported, fixed_date: l.fixed_date ?? '', insured: l.insured, insurance_end: l.insurance_end ?? '', renewal_used: l.renewal_used, ended: l.ended, memo: l.memo ?? '',
+    move_in_reported: l.move_in_reported, fixed_date: l.fixed_date ?? '', insured: l.insured, insurance_end: l.insurance_end ?? '', renewal_used: l.renewal_used, ended: l.ended, memo: l.memo ?? '', on_calendar: !!l.event_id, event_id: l.event_id ?? '',
   })
   const saveLease = async () => {
     const d = lEdit; if (!d) return
@@ -136,13 +136,29 @@ export default function RealEstate() {
       deposit: fromMan(s('deposit')), monthly_rent: fromMan(s('monthly_rent')),
       move_in_reported: !!d.move_in_reported, insured: !!d.insured, renewal_used: !!d.renewal_used, ended: !!d.ended, images: imgs.now,
     }
-    const { error } = d.id ? await supabase.from('leases').update(row).eq('id', d.id) : await supabase.from('leases').insert(row)
-    if (error) return alert(error.message)
+    const res = d.id ? await supabase.from('leases').update(row).eq('id', d.id).select('id').single() : await supabase.from('leases').insert(row).select('id').single()
+    if (res.error) return alert(res.error.message)
     purgeRemoved(imgs.before, imgs.now)
+    // 만료일 일정: 체크돼 있고 만기일이 있고 끝난 계약이 아니면 달력에 넣고(이미 있으면 고침), 아니면 지움
+    const eventId = s('event_id') || null
+    const place = s('address') || props.rows.find((p) => p.id === s('property_id'))?.name || (s('role') === 'tenant' ? '사는 집' : '세 준 집')
+    if (d.on_calendar && row.end_date && !row.ended) {
+      const ev = { family_id: family.id, title: `${s('kind')} 만료 · ${place}`, kind: 'plan', start_date: row.end_date, end_date: null, notes: `${s('role') === 'tenant' ? '우리가 세입자' : '우리가 집주인'} · 보증금 ${eok(row.deposit)}\n갱신·이사 의사 알릴 기간: ${fmt(addMonths(row.end_date, -6))} ~ ${fmt(addMonths(row.end_date, -2))}` }
+      const up = eventId ? await supabase.from('events').update(ev).eq('id', eventId).select('id') : null
+      if (!up?.data?.length) {
+        const ins = await supabase.from('events').insert(ev).select('id').single()
+        if (ins.error) alert('일정 추가 실패: ' + ins.error.message)
+        else await supabase.from('leases').update({ event_id: ins.data.id }).eq('id', res.data.id)
+      }
+    } else if (eventId) {
+      await supabase.from('events').delete().eq('id', eventId)
+      await supabase.from('leases').update({ event_id: null }).eq('id', res.data.id)
+    }
     setLEdit(null); leases.reload()
   }
   const removeLease = async () => {
-    if (!lEdit?.id || !confirm('이 계약을 지울까요?')) return
+    if (!lEdit?.id || !confirm('이 계약을 지울까요? (달력의 만료일 일정도 함께 지워요)')) return
+    if (lEdit.event_id) await supabase.from('events').delete().eq('id', String(lEdit.event_id))
     await supabase.from('leases').delete().eq('id', lEdit.id); removeImageFiles([...imgs.before, ...imgs.now.filter((n) => !imgs.before.some((b) => b.full === n.full))]); setLEdit(null); leases.reload()
   }
 
@@ -315,6 +331,7 @@ export default function RealEstate() {
             <Field label="만기일"><input type="date" value={String(L.end_date)} onChange={(e) => lset('end_date', e.target.value)} /></Field>
           </div>
           {L.end_date && <p className="hint">갱신·이사 의사는 {fmt(addMonths(String(L.end_date), -6))} ~ {fmt(addMonths(String(L.end_date), -2))} 사이에 알리면 돼요.</p>}
+          <label className="check"><input type="checkbox" checked={!!L.on_calendar} onChange={(e) => lset('on_calendar', e.target.checked)} /> 만료일을 일정(달력)에 추가</label>
           <Field label="계약일"><input type="date" value={String(L.contract_date)} onChange={(e) => lset('contract_date', e.target.value)} /></Field>
           <div className="row">
             <Field label={L.role === 'tenant' ? '집주인' : '세입자'}><input value={String(L.counterparty)} onChange={(e) => lset('counterparty', e.target.value)} /></Field>
