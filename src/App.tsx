@@ -28,9 +28,9 @@ import { syncThemeFromAccount } from './lib/theme'
 const NAV = [
   { to: '/', label: '홈', icon: '🏠', match: ['/'] },
   { to: '/calendar', label: '일정', icon: '📅', match: ['/calendar'] },
-  { to: '/journal', label: '기록', icon: '📝', match: ['/journal'] },
+  { to: '/journal', label: '기록', icon: '📝', match: ['/journal', '/places', '/trips'] },
   { to: '/photos', label: '사진', icon: '📷', match: ['/photos', '/photobooks'] },
-  { to: '/house', label: '우리집', icon: '🏡', match: ['/house', '/people', '/car', '/ledger', '/trips', '/settings', '/todo', '/dday', '/places'] },
+  { to: '/house', label: '우리집', icon: '🏡', match: ['/house', '/people', '/car', '/ledger', '/settings', '/todo', '/dday'] },
 ]
 
 function Nav() {

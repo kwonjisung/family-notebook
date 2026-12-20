@@ -1,30 +1,35 @@
 /**
- * 우리집 › 갈만한 곳 (/places): 나중에 가 보고 싶은 곳을 모아 두고 골라 쓰기
+ * 기록 › 갈만한 곳 (/places): 나중에 가 보고 싶은 곳을 모아 두고 골라 쓰기
  * - 장소 이름이나 핵심만 적으면 후보를 찾아 "이 장소가 맞나요?" 확인
  * - 확인한 장소의 주소·전화·영업시간·핵심 정보·알아둘 점을 AI가 채워 줌 (저장 전에 고칠 수 있음)
  * - 가볼 곳 / 다녀온 곳(별점), 일정에 넣기, 여행 세부 일정에 넣기
  */
-import { useMemo, useState } from 'react'
+import { Suspense, lazy, useMemo, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { useFamily, useRows } from '../lib/app'
 import { today } from '../lib/dates'
 import type { Trip } from '../lib/types'
 import { Empty, Field, Modal, PageHeader } from '../components/ui'
+import RecordTabs from '../components/RecordTabs'
 import {
-  CAT_ICON, PLACE_CATS, kakaoMap, naverMap, placeDetail, searchPlaces,
+  CAT_ICON, PLACE_CATS, geocodePlaces, kakaoMap, naverMap, placeDetail, searchPlaces,
   type Place, type PlaceCandidate, type PlaceDetail,
 } from '../lib/places'
+
+const PlaceMap = lazy(() => import('../components/PlaceMap'))
 
 type Draft = {
   id?: string; name: string; category: string; region: string; address: string; phone: string; hours: string
   website: string; map_url: string; summary: string; highlights: string; tips: string; tags: string; memo: string
   sources: { title: string; url: string }[]; info_checked_at: string | null; grounded?: boolean
+  lat?: number | null; lng?: number | null
 }
 const blank: Draft = { name: '', category: '기타', region: '', address: '', phone: '', hours: '', website: '', map_url: '', summary: '', highlights: '', tips: '', tags: '', memo: '', sources: [], info_checked_at: null }
 const fromPlace = (p: Place): Draft => ({
   id: p.id, name: p.name, category: p.category, region: p.region ?? '', address: p.address ?? '', phone: p.phone ?? '', hours: p.hours ?? '',
   website: p.website ?? '', map_url: p.map_url ?? '', summary: p.summary ?? '', highlights: p.highlights.join('\n'), tips: p.tips ?? '',
   tags: p.tags.join(', '), memo: p.memo ?? '', sources: p.sources ?? [], info_checked_at: p.info_checked_at,
+  lat: p.lat, lng: p.lng,
 })
 /** AI 결과를 초안에 합치기. 카카오 등으로 확인된 주소·전화는 그대로 둠 */
 const merge = (d: Draft, x: PlaceDetail, keepConfirmed: boolean): Draft => ({
@@ -57,6 +62,23 @@ export default function Places() {
   const [busy, setBusy] = useState('')
   const [toCal, setToCal] = useState<{ date: string; time: string } | null>(null)
   const [toTrip, setToTrip] = useState<{ trip_id: string; day: string } | null>(null)
+  const [mode, setMode] = useState<'list' | 'map'>('list')
+  const [locating, setLocating] = useState('')
+
+  // 지도 보기: 좌표 없는 장소는 주소로 좌표를 찾아 저장
+  const openMap = async () => {
+    setMode('map')
+    const missing = rows.filter((p) => p.lat == null && (p.address || p.name))
+    if (!missing.length) return
+    setLocating(`${missing.length}곳 위치 찾는 중…`)
+    try {
+      const { coords } = await geocodePlaces(missing.map((p) => ({ id: p.id, name: p.name, address: p.address })))
+      await Promise.all(coords.map((c) => supabase.from('places').update({ lat: c.lat, lng: c.lng }).eq('id', c.id)))
+      const failed = missing.length - coords.length
+      setLocating(failed ? `${failed}곳은 주소로 위치를 못 찾았어요. 주소를 고치면 지도에 나와요.` : '')
+      reload()
+    } catch (e) { setLocating(`위치를 찾지 못했어요: ${(e as Error).message}`) }
+  }
 
   const list = useMemo(() => {
     const t = text.trim().toLowerCase()
@@ -80,7 +102,7 @@ export default function Places() {
   }
   const confirm = async (c: PlaceCandidate | null, memo: string, query: string) => {
     const base: Draft = c
-      ? { ...blank, name: c.name, category: c.category, region: c.region, address: c.address, phone: c.phone ?? '', map_url: c.map_url ?? '', summary: c.summary, memo }
+      ? { ...blank, name: c.name, category: c.category, region: c.region, address: c.address, phone: c.phone ?? '', map_url: c.map_url ?? '', summary: c.summary, memo, lat: c.lat ?? null, lng: c.lng ?? null }
       : { ...blank, name: query.trim(), memo }
     setAdd({ step: 'filling', name: base.name })
     try {
@@ -110,7 +132,11 @@ export default function Places() {
       highlights: edit.highlights.split('\n').map((s) => s.replace(/^[-•·]\s*/, '').trim()).filter(Boolean),
       tips: n(edit.tips), tags: edit.tags.split(/[,#]/).map((s) => s.trim()).filter(Boolean), memo: n(edit.memo),
       sources: edit.sources, info_checked_at: edit.info_checked_at,
+      lat: edit.lat ?? null, lng: edit.lng ?? null,
     }
+    // 주소를 고쳤으면 좌표는 지도 볼 때 다시 찾음
+    const before = rows.find((p) => p.id === edit.id)
+    if (before && (before.address ?? '') !== edit.address.trim()) { row.lat = null; row.lng = null }
     const { data, error } = edit.id
       ? await supabase.from('places').update(row).eq('id', edit.id).select().single()
       : await supabase.from('places').insert(row).select().single()
@@ -147,10 +173,12 @@ export default function Places() {
 
   return (
     <div>
+      <RecordTabs />
       <PageHeader title="📍 갈만한 곳" action={<button onClick={() => setAdd({ step: 'query', query: '', memo: '' })}>+ 장소</button>} />
       <div className="chips place-tabs">
         <button className={`chip ${tab === 'want' ? 'on' : ''}`} onClick={() => { setTab('want'); setCat('전체') }}>가볼 곳 {counts.want}</button>
         <button className={`chip ${tab === 'visited' ? 'on' : ''}`} onClick={() => { setTab('visited'); setCat('전체') }}>다녀온 곳 {counts.visited}</button>
+        {rows.length > 0 && <button className="chip place-mode" onClick={() => (mode === 'map' ? setMode('list') : openMap())}>{mode === 'map' ? '☰ 목록' : '🗺️ 지도로 보기'}</button>}
       </div>
       {rows.length > 0 && (
         <>
@@ -160,7 +188,14 @@ export default function Places() {
       )}
       {!loading && !rows.length && <Empty>가 보고 싶은 식당, 카페, 아이랑 갈 곳, 여행지를 모아 두세요. 이름만 적으면 "이 장소가 맞나요?" 확인하고, 주소·전화·영업시간·핵심 정보는 자동으로 채워 드려요.</Empty>}
       {rows.length > 0 && !list.length && <Empty>{tab === 'want' ? '조건에 맞는 가볼 곳이 없어요.' : '아직 다녀온 곳이 없어요. 가 본 곳은 "다녀왔어요"를 누르세요.'}</Empty>}
-      <div className="place-list">
+      {mode === 'map' && list.length > 0 && (
+        <>
+          {locating && <p className="hint">{locating}</p>}
+          <Suspense fallback={<p className="hint">지도 불러오는 중…</p>}><PlaceMap places={list} onPick={setView} /></Suspense>
+          <p className="hint">핀을 누르면 장소 정보가 열려요. 주황 테두리는 가볼 곳, 파란 테두리는 다녀온 곳이에요.</p>
+        </>
+      )}
+      <div className="place-list" hidden={mode === 'map'}>
         {list.map((p) => (
           <button key={p.id} className="place-card" onClick={() => setView(p)}>
             <span className="place-icon">{CAT_ICON[p.category] ?? '📍'}</span>
