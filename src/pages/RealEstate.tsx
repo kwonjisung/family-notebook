@@ -10,20 +10,21 @@ import { supabase } from '../lib/supabase'
 import { useFamily, useRows } from '../lib/app'
 import { fmt, today } from '../lib/dates'
 import { Empty, Field, Modal, PageHeader, clean } from '../components/ui'
+import RefImages, { RefThumbs, discardNew, purgeRemoved, removeImageFiles, type RefImage } from '../components/RefImages'
 
 export type Property = {
   id: string; family_id: string; name: string; kind: string; usage: string; address: string | null
   owner_name: string | null; share: string | null; area_m2: number | null
   purchase_date: string | null; purchase_price: number | null; current_value: number | null; value_date: string | null
   loan_amount: number | null; loan_bank: string | null; loan_rate: number | null; loan_monthly: number | null; loan_end: string | null
-  memo: string | null; sold: boolean
+  memo: string | null; sold: boolean; images: RefImage[] | null
 }
 export type Lease = {
   id: string; family_id: string; role: 'tenant' | 'landlord'; kind: string; property_id: string | null; address: string | null
   counterparty: string | null; counterparty_phone: string | null; agent: string | null
   deposit: number | null; monthly_rent: number | null; contract_date: string | null; start_date: string | null; end_date: string | null
   move_in_reported: boolean; fixed_date: string | null; insured: boolean; insurance_end: string | null
-  renewal_used: boolean; ended: boolean; memo: string | null
+  renewal_used: boolean; ended: boolean; memo: string | null; images: RefImage[] | null
 }
 
 const KINDS = ['아파트', '빌라', '오피스텔', '주택', '토지', '상가', '기타']
@@ -71,6 +72,11 @@ export default function RealEstate() {
   const [pEdit, setPEdit] = useState<PDraft | null>(null)
   const [lEdit, setLEdit] = useState<LDraft | null>(null)
   const [showEnded, setShowEnded] = useState(false)
+  // 참고 이미지: 열 때 목록(before)과 지금 목록(now)
+  const [imgs, setImgs] = useState<{ before: RefImage[]; now: RefImage[] }>({ before: [], now: [] })
+  const startImgs = (list: RefImage[] | null | undefined) => setImgs({ before: list ?? [], now: list ?? [] })
+  const closeP = () => { discardNew(imgs.before, imgs.now); setPEdit(null) }
+  const closeL = () => { discardNew(imgs.before, imgs.now); setLEdit(null) }
 
   const owned = props.rows.filter((p) => !p.sold)
   const sold = props.rows.filter((p) => p.sold)
@@ -102,15 +108,16 @@ export default function RealEstate() {
     const row = {
       family_id: family.id, name: s('name').trim(), kind: s('kind'), usage: s('usage'), ...clean({ address: s('address'), owner_name: s('owner_name'), share: s('share'), purchase_date: s('purchase_date'), value_date: s('value_date'), loan_bank: s('loan_bank'), loan_end: s('loan_end'), memo: s('memo') }),
       area_m2: num(s('area_m2')), purchase_price: fromMan(s('purchase_price')), current_value: fromMan(s('current_value')),
-      loan_amount: fromMan(s('loan_amount')), loan_rate: num(s('loan_rate')), loan_monthly: fromMan(s('loan_monthly')), sold: !!d.sold,
+      loan_amount: fromMan(s('loan_amount')), loan_rate: num(s('loan_rate')), loan_monthly: fromMan(s('loan_monthly')), sold: !!d.sold, images: imgs.now,
     }
     const { error } = d.id ? await supabase.from('properties').update(row).eq('id', d.id) : await supabase.from('properties').insert(row)
     if (error) return alert(error.message)
+    purgeRemoved(imgs.before, imgs.now)
     setPEdit(null); props.reload()
   }
   const removeProp = async () => {
     if (!pEdit?.id || !confirm('이 부동산을 지울까요?')) return
-    await supabase.from('properties').delete().eq('id', pEdit.id); setPEdit(null); props.reload(); leases.reload()
+    await supabase.from('properties').delete().eq('id', pEdit.id); removeImageFiles([...imgs.before, ...imgs.now.filter((n) => !imgs.before.some((b) => b.full === n.full))]); setPEdit(null); props.reload(); leases.reload()
   }
 
   // ---------- 계약 저장 ----------
@@ -127,15 +134,16 @@ export default function RealEstate() {
       family_id: family.id, role: s('role'), kind: s('kind'),
       ...clean({ property_id: s('property_id'), address: s('address'), counterparty: s('counterparty'), counterparty_phone: s('counterparty_phone'), agent: s('agent'), contract_date: s('contract_date'), start_date: s('start_date'), end_date: s('end_date'), fixed_date: s('fixed_date'), insurance_end: s('insurance_end'), memo: s('memo') }),
       deposit: fromMan(s('deposit')), monthly_rent: fromMan(s('monthly_rent')),
-      move_in_reported: !!d.move_in_reported, insured: !!d.insured, renewal_used: !!d.renewal_used, ended: !!d.ended,
+      move_in_reported: !!d.move_in_reported, insured: !!d.insured, renewal_used: !!d.renewal_used, ended: !!d.ended, images: imgs.now,
     }
     const { error } = d.id ? await supabase.from('leases').update(row).eq('id', d.id) : await supabase.from('leases').insert(row)
     if (error) return alert(error.message)
+    purgeRemoved(imgs.before, imgs.now)
     setLEdit(null); leases.reload()
   }
   const removeLease = async () => {
     if (!lEdit?.id || !confirm('이 계약을 지울까요?')) return
-    await supabase.from('leases').delete().eq('id', lEdit.id); setLEdit(null); leases.reload()
+    await supabase.from('leases').delete().eq('id', lEdit.id); removeImageFiles([...imgs.before, ...imgs.now.filter((n) => !imgs.before.some((b) => b.full === n.full))]); setLEdit(null); leases.reload()
   }
 
   const leaseTitle = (l: Lease) => l.address || props.rows.find((p) => p.id === l.property_id)?.name || (l.role === 'tenant' ? '사는 집' : '세 준 집')
@@ -146,7 +154,7 @@ export default function RealEstate() {
     const gain = p.current_value != null && p.purchase_price != null ? p.current_value - p.purchase_price : null
     const myLeases = activeLeases.filter((l) => l.property_id === p.id && l.role === 'landlord')
     return (
-      <button key={p.id} className="card re-card" onClick={() => setPEdit(openProp(p))}>
+      <button key={p.id} className="card re-card" onClick={() => { startImgs(p.images); setPEdit(openProp(p)) }}>
         <div className="re-head">
           <b>{p.name}</b>
           <span className="badge">{p.kind} · {p.sold ? '매도' : p.usage}</span>
@@ -157,6 +165,7 @@ export default function RealEstate() {
           {gain != null && <span><small className="hint">매수 대비</small><b className={gain >= 0 ? 're-up' : 're-down'}>{gain >= 0 ? '+' : ''}{eok(gain)}</b></span>}
           {p.loan_amount ? <span><small className="hint">대출</small><b>{eok(p.loan_amount)}</b></span> : null}
         </div>
+        <RefThumbs images={p.images ?? []} />
         <small className="hint">
           {[p.owner_name && `명의 ${p.owner_name}${p.share ? ` (${p.share})` : ''}`, p.area_m2 && `${p.area_m2}㎡(${m2py(p.area_m2)}평)`, p.purchase_date && `${fmt(p.purchase_date)} 매수`, p.loan_rate && `금리 ${p.loan_rate}%`, p.loan_monthly && `월 ${eok(p.loan_monthly)} 상환`, myLeases.length && `세입자 ${myLeases.length}건`].filter(Boolean).join(' · ')}
         </small>
@@ -172,7 +181,7 @@ export default function RealEstate() {
       { ok: l.insured, label: '보증보험' },
     ] : []
     return (
-      <button key={l.id} className="card re-card" onClick={() => setLEdit(openLease(l))}>
+      <button key={l.id} className="card re-card" onClick={() => { startImgs(l.images); setLEdit(openLease(l)) }}>
         <div className="re-head">
           <b>{leaseTitle(l)}</b>
           <span className="badge">{l.role === 'tenant' ? '우리가 세입자' : '우리가 집주인'} · {l.kind}</span>
@@ -184,6 +193,7 @@ export default function RealEstate() {
         </div>
         <small className="hint">{[l.start_date && l.end_date && `${fmt(l.start_date)} ~ ${fmt(l.end_date)}`, l.counterparty && `${l.role === 'tenant' ? '집주인' : '세입자'} ${l.counterparty}`, l.renewal_used && '갱신청구권 사용함'].filter(Boolean).join(' · ')}</small>
         {t && !l.ended && <small className={t.warn ? 're-warn' : 'hint'}>{t.note}</small>}
+        <RefThumbs images={l.images ?? []} />
         {checks.length > 0 && !l.ended && <div className="chips">{checks.map((c) => <span key={c.label} className={`chip ${c.ok ? 'tag' : 're-miss'}`}>{c.ok ? '✓' : '!'} {c.label}</span>)}</div>}
       </button>
     )
@@ -196,7 +206,7 @@ export default function RealEstate() {
 
   return (
     <div>
-      <PageHeader title="🏢 부동산" action={<button onClick={() => (tab === 'own' ? setPEdit(newProp()) : setLEdit(newLease()))}>{tab === 'own' ? '+ 부동산' : '+ 계약'}</button>} />
+      <PageHeader title="🏢 부동산" action={<button onClick={() => { startImgs([]); if (tab === 'own') setPEdit(newProp()); else setLEdit(newLease()) }}>{tab === 'own' ? '+ 부동산' : '+ 계약'}</button>} />
 
       {(owned.length > 0 || activeLeases.length > 0) && (
         <div className="card">
@@ -241,7 +251,7 @@ export default function RealEstate() {
       )}
 
       {P && (
-        <Modal title={P.id ? '부동산 수정' : '새 부동산'} onClose={() => setPEdit(null)}>
+        <Modal title={P.id ? '부동산 수정' : '새 부동산'} onClose={closeP}>
           <Field label="이름"><input value={String(P.name)} autoFocus placeholder="예: 우리집, ○○아파트 101동" onChange={(e) => pset('name', e.target.value)} /></Field>
           <Field label="종류"><div className="chips">{KINDS.map((k) => <button type="button" key={k} className={`chip ${P.kind === k ? 'on' : ''}`} onClick={() => pset('kind', k)}>{k}</button>)}</div></Field>
           <Field label="쓰임"><div className="chips">{USAGES.map((k) => <button type="button" key={k} className={`chip ${P.usage === k ? 'on' : ''}`} onClick={() => pset('usage', k)}>{k}</button>)}</div></Field>
@@ -272,6 +282,7 @@ export default function RealEstate() {
           </div>
           <Field label="대출 만기"><input type="date" value={String(P.loan_end)} onChange={(e) => pset('loan_end', e.target.value)} /></Field>
           <Field label="메모"><textarea rows={3} value={String(P.memo)} placeholder="관리비, 재산세, 등기 위치 등" onChange={(e) => pset('memo', e.target.value)} /></Field>
+          <RefImages familyId={family.id} value={imgs.now} onChange={(now) => setImgs((x) => ({ ...x, now }))} />
           <label className="check"><input type="checkbox" checked={!!P.sold} onChange={(e) => pset('sold', e.target.checked)} /> 매도함 (합계에서 빼기)</label>
           <div className="actions">
             {P.id && <button className="danger" onClick={removeProp}>삭제</button>}
@@ -281,7 +292,7 @@ export default function RealEstate() {
       )}
 
       {L && (
-        <Modal title={L.id ? '계약 수정' : '새 전세·월세 계약'} onClose={() => setLEdit(null)}>
+        <Modal title={L.id ? '계약 수정' : '새 전세·월세 계약'} onClose={closeL}>
           <Field label="우리는"><div className="chips">
             <button type="button" className={`chip ${L.role === 'tenant' ? 'on' : ''}`} onClick={() => lset('role', 'tenant')}>세입자 (빌려 사는 집)</button>
             <button type="button" className={`chip ${L.role === 'landlord' ? 'on' : ''}`} onClick={() => lset('role', 'landlord')}>집주인 (세 준 집)</button>
@@ -321,6 +332,7 @@ export default function RealEstate() {
           )}
           <label className="check"><input type="checkbox" checked={!!L.renewal_used} onChange={(e) => lset('renewal_used', e.target.checked)} /> 계약갱신청구권 사용한 계약</label>
           <Field label="메모"><textarea rows={3} value={String(L.memo)} placeholder="특약, 관리비, 수리 약속 등" onChange={(e) => lset('memo', e.target.value)} /></Field>
+          <RefImages familyId={family.id} value={imgs.now} onChange={(now) => setImgs((x) => ({ ...x, now }))} />
           <label className="check"><input type="checkbox" checked={!!L.ended} onChange={(e) => lset('ended', e.target.checked)} /> 끝난 계약</label>
           <div className="actions">
             {L.id && <button className="danger" onClick={removeLease}>삭제</button>}

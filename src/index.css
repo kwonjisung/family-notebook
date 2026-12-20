@@ -660,3 +660,12 @@ a.widget:hover { border-color: rgba(var(--tint), .28); }
 .re-down, .re-warn { color: var(--danger); }
 small.re-warn { font-size: .88rem; }
 .chip.re-miss { background: none; border: 1px dashed var(--danger); color: var(--danger); }
+
+/* 부동산 참고 이미지 (dev 035) */
+.ref-imgs { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 6px; margin-top: 6px; }
+.ref-img { position: relative; }
+.ref-img .thumb { width: 100%; }
+.ref-x { position: absolute; top: 2px; right: 2px; padding: 0; width: 24px; height: 24px; border-radius: 99px; background: var(--scrim); color: #fff; font-size: .75rem; line-height: 24px; }
+.ref-add { cursor: pointer; font-size: 1.6rem; color: var(--muted); border: 1px dashed var(--line); }
+.ref-strip { display: flex; gap: 4px; align-items: center; }
+.ref-strip img, .ref-strip .thumb-ph { width: 44px; height: 44px; object-fit: cover; border-radius: 8px; background: var(--surface-2); display: grid; place-items: center; font-size: 1rem; }
