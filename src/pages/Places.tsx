@@ -13,7 +13,7 @@ import type { Trip } from '../lib/types'
 import { Empty, Field, Modal, PageHeader } from '../components/ui'
 import RecordTabs from '../components/RecordTabs'
 import {
-  CAT_ICON, PLACE_CATS, areaOf, distKm, geocodePlaces, kakaoMap, naverMap, placeDetail, searchPlaces,
+  CAT_ICON, PLACE_CATS, PLACE_KINDS, areaOf, kindOf, distKm, geocodePlaces, kakaoMap, naverMap, placeDetail, searchPlaces,
   type Place, type PlaceCandidate, type PlaceDetail,
 } from '../lib/places'
 
@@ -21,14 +21,14 @@ const DETAIL_STEPS = ['장소 확인', '웹에서 정보 찾기', '주소·연�
 const PlaceMap = lazy(() => import('../components/PlaceMap'))
 
 type Draft = {
-  id?: string; name: string; category: string; region: string; address: string; phone: string; hours: string
+  id?: string; name: string; category: string; kind: string; region: string; address: string; phone: string; hours: string
   website: string; map_url: string; summary: string; highlights: string; tips: string; tags: string; memo: string
   sources: { title: string; url: string }[]; info_checked_at: string | null; grounded?: boolean
   lat?: number | null; lng?: number | null
 }
-const blank: Draft = { name: '', category: '기타', region: '', address: '', phone: '', hours: '', website: '', map_url: '', summary: '', highlights: '', tips: '', tags: '', memo: '', sources: [], info_checked_at: null }
+const blank: Draft = { name: '', category: '기타', kind: '', region: '', address: '', phone: '', hours: '', website: '', map_url: '', summary: '', highlights: '', tips: '', tags: '', memo: '', sources: [], info_checked_at: null }
 const fromPlace = (p: Place): Draft => ({
-  id: p.id, name: p.name, category: p.category, region: p.region ?? '', address: p.address ?? '', phone: p.phone ?? '', hours: p.hours ?? '',
+  id: p.id, name: p.name, category: p.category, kind: p.kind ?? '', region: p.region ?? '', address: p.address ?? '', phone: p.phone ?? '', hours: p.hours ?? '',
   website: p.website ?? '', map_url: p.map_url ?? '', summary: p.summary ?? '', highlights: p.highlights.join('\n'), tips: p.tips ?? '',
   tags: p.tags.join(', '), memo: p.memo ?? '', sources: p.sources ?? [], info_checked_at: p.info_checked_at,
   lat: p.lat, lng: p.lng,
@@ -36,7 +36,7 @@ const fromPlace = (p: Place): Draft => ({
 /** AI 결과를 초안에 합치기. 카카오 등으로 확인된 주소·전화는 그대로 둠 */
 const merge = (d: Draft, x: PlaceDetail, keepConfirmed: boolean): Draft => ({
   ...d,
-  name: d.name || x.name, category: x.category || d.category, region: x.region || d.region,
+  name: d.name || x.name, category: x.category || d.category, kind: x.kind || d.kind, region: x.region || d.region,
   address: keepConfirmed && d.address ? d.address : x.address || d.address,
   phone: keepConfirmed && d.phone ? d.phone : x.phone || d.phone,
   hours: x.hours || d.hours, website: x.website || d.website, summary: x.summary || d.summary,
@@ -56,6 +56,8 @@ export default function Places() {
   const { rows, loading, reload } = useRows<Place>('places')
   const trips = useRows<Trip>('trips', { order: 'start_date' })
   const [tab, setTab] = useState<'want' | 'visited'>('want')
+  // group: 위 단계 종류(놀거리·여행지…), cat: 그 아래 세부 종류
+  const [group, setGroup] = useState('전체')
   const [cat, setCat] = useState('전체')
   const [text, setText] = useState('')
   const [add, setAdd] = useState<AddStep | null>(null)
@@ -90,10 +92,11 @@ export default function Places() {
   const [here, setHere] = useState<{ lat: number; lng: number } | null>(null)
   const [showFilter, setShowFilter] = useState(false)
 
-  const inTab = useMemo(() => rows.filter((p) => p.status === tab), [rows, tab])
+  const byStatus = useMemo(() => rows.filter((p) => p.status === tab), [rows, tab])
+  const inTab = useMemo(() => byStatus.filter((p) => group === '전체' || p.category === group), [byStatus, group])
   const list = useMemo(() => {
     const t = text.trim().toLowerCase()
-    const out = inTab.filter((p) => (cat === '전체' || p.category === cat) && (area === '전체' || areaOf(p) === area) &&
+    const out = inTab.filter((p) => (cat === '전체' || kindOf(p) === cat) && (area === '전체' || areaOf(p) === area) &&
       (!tag || p.tags.includes(tag)) &&
       (!t || [p.name, p.region, p.address, p.summary, p.memo, ...p.tags].some((v) => v?.toLowerCase().includes(t))))
     if (sort === 'name') out.sort((a, b) => a.name.localeCompare(b.name, 'ko'))
@@ -103,13 +106,14 @@ export default function Places() {
     }
     return out
   }, [inTab, cat, area, tag, text, sort, here])
-  const cats = ['전체', ...PLACE_CATS.filter((c) => inTab.some((p) => p.category === c))]
   // 지역·태그는 많은 순으로
   const countBy = (vals: string[]) => [...vals.reduce((m, v) => m.set(v, (m.get(v) ?? 0) + 1), new Map<string, number>())].sort((a, b) => b[1] - a[1])
   const areas = countBy(inTab.map(areaOf).filter(Boolean))
   const tags = countBy(inTab.flatMap((p) => p.tags)).slice(0, 12)
-  const filtered = cat !== '전체' || area !== '전체' || !!tag || !!text.trim()
-  const resetFilter = () => { setCat('전체'); setArea('전체'); setTag(''); setText('') }
+  const groups = PLACE_CATS.map((c) => [c, byStatus.filter((p) => p.category === c).length] as [string, number]).filter(([, n]) => n > 0)
+  const kinds = countBy(inTab.map(kindOf))
+  const filtered = area !== '전체' || !!tag || !!text.trim()
+  const resetFilter = () => { setArea('전체'); setTag(''); setText('') }
 
   // 가까운 순: 내 위치를 한 번 묻고, 좌표 없는 장소는 위치를 찾아 둠
   const sortNear = () => {
@@ -170,7 +174,7 @@ export default function Places() {
     if (!edit || !edit.name.trim()) return
     const n = (s: string) => s.trim() || null
     const row = {
-      family_id: family.id, name: edit.name.trim(), category: edit.category, region: n(edit.region), address: n(edit.address),
+      family_id: family.id, name: edit.name.trim(), category: edit.category, kind: n(edit.kind), region: n(edit.region), address: n(edit.address),
       phone: n(edit.phone), hours: n(edit.hours), website: n(edit.website), map_url: n(edit.map_url), summary: n(edit.summary),
       highlights: edit.highlights.split('\n').map((s) => s.replace(/^[-•·]\s*/, '').trim()).filter(Boolean),
       tips: n(edit.tips), tags: edit.tags.split(/[,#]/).map((s) => s.trim()).filter(Boolean), memo: n(edit.memo),
@@ -219,10 +223,21 @@ export default function Places() {
       <RecordTabs />
       <PageHeader title="📍 갈만한 곳" action={<button onClick={() => setAdd({ step: 'query', query: '', memo: '' })}>+ 장소</button>} />
       <div className="chips place-tabs">
-        <button className={`chip ${tab === 'want' ? 'on' : ''}`} onClick={() => { setTab('want'); setCat('전체'); setArea('전체'); setTag('') }}>가볼 곳 {counts.want}</button>
-        <button className={`chip ${tab === 'visited' ? 'on' : ''}`} onClick={() => { setTab('visited'); setCat('전체'); setArea('전체'); setTag('') }}>다녀온 곳 {counts.visited}</button>
+        <button className={`chip ${tab === 'want' ? 'on' : ''}`} onClick={() => { setTab('want'); setGroup('전체'); setCat('전체'); setArea('전체'); setTag('') }}>가볼 곳 {counts.want}</button>
+        <button className={`chip ${tab === 'visited' ? 'on' : ''}`} onClick={() => { setTab('visited'); setGroup('전체'); setCat('전체'); setArea('전체'); setTag('') }}>다녀온 곳 {counts.visited}</button>
         {rows.length > 0 && <button className="chip place-mode" onClick={() => (mode === 'map' ? setMode('list') : openMap())}>{mode === 'map' ? '☰ 목록' : '🗺️ 지도로 보기'}</button>}
       </div>
+      {groups.length > 0 && (
+        <div className="chips place-tabs place-groups">
+          <button className={`chip ${group === '전체' ? 'on' : ''}`} onClick={() => { setGroup('전체'); setCat('전체') }}>전체 {byStatus.length}</button>
+          {groups.map(([g, n]) => <button key={g} className={`chip ${group === g ? 'on' : ''}`} onClick={() => { setGroup(g); setCat('전체') }}>{CAT_ICON[g]} {g} {n}</button>)}
+        </div>
+      )}
+      {kinds.length > 1 && (
+        <div className="chips place-kinds">
+          {[['전체', inTab.length] as [string, number], ...kinds].map(([k, n]) => <button key={k} className={`chip ${cat === k ? 'on' : ''}`} onClick={() => setCat(k)}>{k} {n}</button>)}
+        </div>
+      )}
       {rows.length > 0 && (
         <>
           <div className="place-bar">
@@ -231,7 +246,6 @@ export default function Places() {
           </div>
           {showFilter && (
             <div className="place-filter">
-              {cats.length > 2 && <><small className="hint">종류</small><div className="chips place-cats">{cats.map((c) => <button key={c} className={`chip ${cat === c ? 'on' : ''}`} onClick={() => setCat(c)}>{c === '전체' ? c : `${CAT_ICON[c]} ${c}`}</button>)}</div></>}
               {areas.length > 1 && <><small className="hint">지역</small><div className="chips place-cats">{[['전체', inTab.length] as [string, number], ...areas].map(([a, n]) => <button key={a} className={`chip ${area === a ? 'on' : ''}`} onClick={() => setArea(a)}>{a} {n}</button>)}</div></>}
               {tags.length > 0 && <><small className="hint">태그</small><div className="chips place-cats">{tags.map(([t, n]) => <button key={t} className={`chip ${tag === t ? 'on' : ''}`} onClick={() => setTag(tag === t ? '' : t)}>#{t} {n}</button>)}</div></>}
               <small className="hint">정렬</small>
@@ -243,7 +257,7 @@ export default function Places() {
               {filtered && <button className="ghost place-reset" onClick={resetFilter}>필터 지우기</button>}
             </div>
           )}
-          {!showFilter && filtered && <p className="hint">{[cat !== '전체' && cat, area !== '전체' && area, tag && `#${tag}`, text.trim() && `"${text.trim()}"`].filter(Boolean).join(' · ')} · {list.length}곳 <button className="ghost place-reset" onClick={resetFilter}>지우기</button></p>}
+          {!showFilter && filtered && <p className="hint">{[area !== '전체' && area, tag && `#${tag}`, text.trim() && `"${text.trim()}"`].filter(Boolean).join(' · ')} · {list.length}곳 <button className="ghost place-reset" onClick={resetFilter}>지우기</button></p>}
         </>
       )}
       {!loading && !rows.length && <Empty>가 보고 싶은 식당, 카페, 아이랑 갈 곳, 여행지를 모아 두세요. 이름만 적으면 "이 장소가 맞나요?" 확인하고, 주소·전화·영업시간·핵심 정보는 자동으로 채워 드려요.</Empty>}
@@ -261,7 +275,7 @@ export default function Places() {
             <span className="place-icon">{CAT_ICON[p.category] ?? '📍'}</span>
             <span className="place-text">
               <b>{p.name}{p.rating ? <small className="place-stars"> {'★'.repeat(p.rating)}</small> : null}</b>
-              <small className="hint">{[p.region, p.category, sort === 'near' && here && p.lat != null && p.lng != null ? `${distKm(here, { lat: p.lat, lng: p.lng }).toFixed(1)}km` : ''].filter(Boolean).join(' · ')}</small>
+              <small className="hint">{[p.region, kindOf(p), sort === 'near' && here && p.lat != null && p.lng != null ? `${distKm(here, { lat: p.lat, lng: p.lng }).toFixed(1)}km` : ''].filter(Boolean).join(' · ')}</small>
               {p.summary && <small className="place-sum">{p.summary}</small>}
               {p.tags.length > 0 && <span className="place-tags">{p.tags.slice(0, 4).map((t) => <i key={t}>#{t}</i>)}</span>}
             </span>
@@ -331,7 +345,11 @@ export default function Places() {
           {edit.grounded === false && <p className="place-warn">구글 검색 연결 없이 AI가 알고 있는 정보로 채웠어요. 전화·영업시간은 틀릴 수 있으니 확인해 주세요.</p>}
           {!edit.id && edit.grounded !== false && edit.info_checked_at && <p className="hint">찾은 내용을 채웠어요. 틀린 곳은 고친 뒤 저장하세요.</p>}
           <Field label="이름"><input value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} /></Field>
-          <Field label="종류"><div className="chips">{PLACE_CATS.map((c) => <button type="button" key={c} className={`chip ${edit.category === c ? 'on' : ''}`} onClick={() => setEdit({ ...edit, category: c })}>{CAT_ICON[c]} {c}</button>)}</div></Field>
+          <Field label="종류"><div className="chips">{PLACE_CATS.map((c) => <button type="button" key={c} className={`chip ${edit.category === c ? 'on' : ''}`} onClick={() => setEdit({ ...edit, category: c, kind: c !== edit.category && Object.values(PLACE_KINDS).flat().includes(edit.kind) ? '' : edit.kind })}>{CAT_ICON[c]} {c}</button>)}</div></Field>
+          <Field label="세부 종류">
+            {PLACE_KINDS[edit.category] && <div className="chips">{PLACE_KINDS[edit.category].map((k) => <button type="button" key={k} className={`chip ${edit.kind === k ? 'on' : ''}`} onClick={() => setEdit({ ...edit, kind: edit.kind === k ? '' : k })}>{k}</button>)}</div>}
+            <input value={edit.kind} placeholder="목록에 없으면 직접 (예: 수족관)" onChange={(e) => setEdit({ ...edit, kind: e.target.value })} />
+          </Field>
           <div className="row">
             <Field label="지역"><input value={edit.region} placeholder="예: 강릉 초당동" onChange={(e) => setEdit({ ...edit, region: e.target.value })} /></Field>
             <Field label="전화"><input value={edit.phone} inputMode="tel" onChange={(e) => setEdit({ ...edit, phone: e.target.value })} /></Field>
@@ -354,6 +372,7 @@ export default function Places() {
           <div className="place-view">
             {view.summary && <p>{view.summary}</p>}
             <dl>
+              <dt>종류</dt><dd>{view.category}{view.kind ? ` › ${view.kind}` : ''}</dd>
               {view.address && <><dt>주소</dt><dd>{view.address}</dd></>}
               {view.phone && <><dt>전화</dt><dd><a href={`tel:${view.phone.replace(/[^0-9+]/g, '')}`}>{view.phone}</a></dd></>}
               {view.hours && <><dt>영업</dt><dd>{view.hours}</dd></>}
