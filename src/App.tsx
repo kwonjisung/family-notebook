@@ -20,6 +20,7 @@ import Ssok from './pages/Ssok'
 import Todos from './pages/Todos'
 import Ddays from './pages/Ddays'
 import Places from './pages/Places'
+import RealEstate from './pages/RealEstate'
 import VersionFooter from './components/VersionFooter'
 import WhatsNew from './components/WhatsNew'
 import { syncThemeFromAccount } from './lib/theme'
@@ -81,6 +82,7 @@ function Shell() {
           <Route path="/todo" element={<Todos />} />
           <Route path="/dday" element={<Ddays />} />
           <Route path="/places" element={<Places />} />
+          <Route path="/realestate" element={<RealEstate />} />
         </Routes>
         <VersionFooter />
       </main>
