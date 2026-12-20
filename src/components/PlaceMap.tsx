@@ -9,7 +9,7 @@ export default function PlaceMap({ places, onPick }: { places: Place[]; onPick: 
   const map = useRef<L.Map | null>(null)
   const layer = useRef<L.LayerGroup | null>(null)
   const pick = useRef(onPick)
-  pick.current = onPick
+  useEffect(() => { pick.current = onPick }, [onPick])
 
   useEffect(() => {
     if (!el.current) return
