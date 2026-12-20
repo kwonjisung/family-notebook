@@ -649,7 +649,7 @@ a.widget:hover { border-color: rgba(var(--tint), .28); }
 .place-kinds { margin: 0 0 12px; flex-wrap: nowrap; overflow-x: auto; padding-bottom: 2px; }
 .place-kinds .chip { white-space: nowrap; font-size: .82rem; padding: 4px 10px; }
 
-/* 부동산 (dev 033) */
+/* 부동산 (dev 034) */
 .re-card { width: 100%; text-align: left; color: var(--ink); font-weight: 400; display: flex; flex-direction: column; gap: 6px; }
 .re-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .re-head b { font-size: 1.05rem; }
