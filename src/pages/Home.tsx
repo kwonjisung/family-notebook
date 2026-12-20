@@ -45,6 +45,7 @@ export default function Home() {
               <Link to="/ssok">📸 쏙 (바로 찍기)</Link>
               <Link to="/todo">할일 추가</Link>
               <Link to="/calendar">일정 추가</Link>
+              <Link to="/dday?new=1">D-day 추가</Link>
               <Link to="/journal">기록 쓰기</Link>
               <Link to="/ledger">가계부 쓰기</Link>
               <Link to="/car">주행 km 기록</Link>
