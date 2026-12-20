@@ -117,20 +117,24 @@ Deno.serve(async (req) => {
         generationConfig,
       }),
     })
-    const structured = { responseMimeType: 'application/json', responseJsonSchema: schema }
-    let cfg: Record<string, unknown> = structured
-    let useSearch = true
-    let res = await call(cfg)
-    // 검색 도구와 JSON 형식 지정을 같이 못 쓰는 경우엔 글로 받아서 JSON만 꺼냄
-    if (res.status === 400) { cfg = {}; res = await call(cfg) }
-    for (let i = 0; i < 2 && (res.status === 503 || res.status === 500); i++) {
-      await new Promise((r) => setTimeout(r, 1500 * (i + 1)))
-      res = await call(cfg)
+    // Gemini가 잠깐 바쁠 때(503·500) 두 번까지 다시 시도
+    const send = async (cfg: Record<string, unknown>, search: boolean) => {
+      let r = await call(cfg, search)
+      for (let i = 0; i < 2 && (r.status === 503 || r.status === 500); i++) {
+        await new Promise((ok) => setTimeout(ok, 2000 * (i + 1)))
+        r = await call(cfg, search)
+      }
+      return r
     }
+    const structured = { responseMimeType: 'application/json', responseJsonSchema: schema }
+    let useSearch = true
+    let res = await send(structured, true)
+    // 검색 도구와 JSON 형식 지정을 같이 못 쓰는 경우엔 글로 받아서 JSON만 꺼냄
+    if (res.status === 400) res = await send({}, true)
     if (res.status === 429) {
       console.log('검색 연결 한도 429 → 검색 없이:', (await res.text()).slice(0, 200))
-      useSearch = false; cfg = structured
-      res = await call(cfg, false)
+      useSearch = false
+      res = await send(structured, false)
     }
     if (res.status === 400 || res.status === 403) {
       const t = await res.text()
