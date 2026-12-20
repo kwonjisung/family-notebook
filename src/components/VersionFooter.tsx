@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { APP_VERSION, DEV_BUILD, HISTORY, PROJECT_NO, devLabel } from '../version'
+import { APP_VERSION, DEV_BUILD, HISTORY, PROJECT_NO, devLabel, versionOf } from '../version'
 import { Modal } from './ui'
 
 /**
@@ -26,7 +26,7 @@ export default function VersionFooter({ place = 'main' }: { place?: 'main' | 'na
           <ul className="history">
             {HISTORY.map((h) => (
               <li key={h.dev}>
-                <div><strong>{devLabel(h.dev)}</strong> <span className="hint">{h.date}</span></div>
+                <div><strong>v{versionOf(h.dev)}</strong> <span className="hint">{h.date} · {devLabel(h.dev)}</span></div>
                 <ul>{h.changes.map((c) => <li key={c}>{c}</li>)}</ul>
               </li>
             ))}
