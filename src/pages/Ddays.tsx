@@ -3,7 +3,8 @@
  * - "그날을 1일로 세기": 태어난 날·사귄 날처럼 당일을 1일째로 (D+N 대신 "N일째")
  * - 홈 고정: 홈 D-day 위젯에 이 항목을 보여줌
  */
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useFamily, useRows } from '../lib/app'
 import { fmt, today } from '../lib/dates'
@@ -43,8 +44,17 @@ type Draft = { id?: string; title: string; date: string; icon: string; count_fro
 
 export default function Ddays() {
   const family = useFamily()
-  const { rows, reload } = useRows<Dday>('ddays', { order: 'date', ascending: true })
+  const { rows, loading, reload } = useRows<Dday>('ddays', { order: 'date', ascending: true })
   const [edit, setEdit] = useState<Draft | null>(null)
+  const [params, setParams] = useSearchParams()
+  const blank = (): Draft => ({ title: '', date: today(), icon: '📌', count_from_one: false, pinned: !rows.length })
+
+  // 홈 + 메뉴에서 /dday?new=1 로 오면 목록을 읽은 뒤 바로 새 D-day 입력 창 (첫 D-day면 홈 고정)
+  useEffect(() => {
+    if (loading || params.get('new') !== '1') return
+    setEdit(blank())
+    setParams({}, { replace: true })
+  }, [params, loading]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const upcoming = rows.filter((r) => diffDays(r.date) >= 0).sort((a, b) => a.date.localeCompare(b.date))
   const past = rows.filter((r) => diffDays(r.date) < 0).sort((a, b) => b.date.localeCompare(a.date))
@@ -77,7 +87,7 @@ export default function Ddays() {
 
   return (
     <div>
-      <PageHeader title="⏳ D-day" action={<button onClick={() => setEdit({ title: '', date: today(), icon: '📌', count_from_one: false, pinned: !rows.length })}>+ D-day</button>} />
+      <PageHeader title="⏳ D-day" action={<button onClick={() => setEdit(blank())}>+ D-day</button>} />
       {!rows.length && <Empty>시험, 이사, 출산 예정일처럼 다가오는 날이나, 결혼한 날·태어난 날처럼 지난 날을 넣어 보세요. 다가오는 날은 D-N, 지난 날은 D+N으로 보여줘요.</Empty>}
       {upcoming.length > 0 && <><h3 className="home-title">다가오는 날</h3><div className="dday-list">{upcoming.map(card)}</div></>}
       {past.length > 0 && <><h3 className="home-title">지난 날</h3><div className="dday-list">{past.map(card)}</div></>}
