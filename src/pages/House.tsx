@@ -27,6 +27,7 @@ const SECTIONS: { title: string; items: { to: string; icon: string; label: strin
   {
     title: '모아보기',
     items: [
+      { to: '/places', icon: '📍', label: '갈만한 곳', desc: '가 보고 싶은 곳 모아 두기, 이름만 넣으면 주소·정보 자동' },
       { to: '/trips', icon: '✈️', label: '여행 목록', desc: '지난 여행과 세부 일정' },
     ],
   },

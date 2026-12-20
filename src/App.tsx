@@ -19,6 +19,7 @@ import LedgerPage from './pages/Ledger'
 import Ssok from './pages/Ssok'
 import Todos from './pages/Todos'
 import Ddays from './pages/Ddays'
+import Places from './pages/Places'
 import VersionFooter from './components/VersionFooter'
 import WhatsNew from './components/WhatsNew'
 import { syncThemeFromAccount } from './lib/theme'
@@ -29,7 +30,7 @@ const NAV = [
   { to: '/calendar', label: '일정', icon: '📅', match: ['/calendar'] },
   { to: '/journal', label: '기록', icon: '📝', match: ['/journal'] },
   { to: '/photos', label: '사진', icon: '📷', match: ['/photos', '/photobooks'] },
-  { to: '/house', label: '우리집', icon: '🏡', match: ['/house', '/people', '/car', '/ledger', '/trips', '/settings', '/todo', '/dday'] },
+  { to: '/house', label: '우리집', icon: '🏡', match: ['/house', '/people', '/car', '/ledger', '/trips', '/settings', '/todo', '/dday', '/places'] },
 ]
 
 function Nav() {
@@ -79,6 +80,7 @@ function Shell() {
           <Route path="/ledger" element={<LedgerPage />} />
           <Route path="/todo" element={<Todos />} />
           <Route path="/dday" element={<Ddays />} />
+          <Route path="/places" element={<Places />} />
         </Routes>
         <VersionFooter />
       </main>
