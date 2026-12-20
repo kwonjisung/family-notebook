@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { useFamily } from '../lib/app'
 import { today } from '../lib/dates'
@@ -49,6 +49,10 @@ export default function LedgerPage() {
   const [importing, setImporting] = useState(false)
   const [settle, setSettle] = useState(false)
   const [setup, setSetup] = useState(false)
+  const [tab, setTab] = useState<'list' | 'cal' | 'stat'>('list')
+  const [kindFilter, setKindFilter] = useState<'all' | LedgerKind>('all')
+  const [catFilter, setCatFilter] = useState('')
+  const [dayFilter, setDayFilter] = useState('')
 
   const reload = useCallback(async () => {
     const [a, b, c] = await Promise.all([
@@ -116,12 +120,25 @@ export default function LedgerPage() {
 
   const catRows = Object.entries(s.byCat).sort((a, b) => b[1] - a[1])
   const maxCat = Math.max(1, ...catRows.map(([c, v]) => Math.max(v, budgets[c] || 0)))
-  const byDate = useMemo(() => {
-    const g: Record<string, LedgerEntry[]> = {}
-    for (const r of view) (g[r.date] ??= []).push(r)
-    return Object.entries(g)
-  }, [view])
   const isPast = month < today().slice(0, 7)
+  const isNow = month === today().slice(0, 7)
+  const daysInMonth = Number(monthEnd(month).slice(8))
+  const dayNo = isNow ? Number(today().slice(8)) : isPast ? daysInMonth : 0
+  const daysLeft = isNow ? daysInMonth - dayNo + 1 : 0
+  const fixedExp = view.filter((r) => r.kind === 'expense' && r.fixed).reduce((t, r) => t + Number(r.amount), 0)
+  const net = s.income - s.expense
+  const saveRate = s.income > 0 ? Math.round((net / s.income) * 100) : null
+  const showBudget = budgetTotal > 0 && owner === '전체'
+  const budgetLeft = budgetTotal - s.expense
+  const dayTotals: Record<string, { exp: number; inc: number }> = {}
+  for (const r of view) { const x = (dayTotals[r.date] ??= { exp: 0, inc: 0 }); if (r.kind === 'income') x.inc += Number(r.amount); else x.exp += Number(r.amount) }
+  const ownerRows = owner === '전체'
+    ? Object.entries(view.filter((r) => r.kind === 'expense').reduce<Record<string, number>>((m, r) => { const k = r.owner || '공동'; m[k] = (m[k] ?? 0) + Number(r.amount); return m }, {})).sort((a, b) => b[1] - a[1])
+    : []
+  const dayF = dayFilter.startsWith(month) ? dayFilter : ''
+  const listed = view.filter((r) => (kindFilter === 'all' || r.kind === kindFilter) && (!dayF || r.date === dayF) && (!catFilter || r.category === catFilter))
+  const listedSum = summarize(listed)
+  const openEdit = (r: LedgerEntry) => !closed && setEdit({ id: r.id, date: r.date, kind: r.kind, amount: String(r.amount), category: r.category ?? '', owner: r.owner ?? '', method: r.method ?? '', memo: r.memo ?? '', fixed: r.fixed })
 
   return (
     <div className="ledger">
@@ -138,12 +155,33 @@ export default function LedgerPage() {
         ))}
       </div>
 
-      <div className="card ledger-sum">
-        <div><small className="hint">수입</small><b className="inc">{won(s.income)}</b></div>
-        <div><small className="hint">지출</small><b>{won(s.expense)}</b>{budgetTotal > 0 && owner === '전체' && <small className="hint">예산 {man(budgetTotal)} 중 {Math.round((s.expense / budgetTotal) * 100)}%</small>}</div>
-        <div><small className="hint">남은 돈</small><b className={s.income - s.expense < 0 ? 'neg' : ''}>{won(s.income - s.expense)}</b></div>
+      <div className="card lg-sum">
+        <div className="lg-sum-main">
+          <div><small className="hint">수입</small><b className="num inc">{won(s.income)}</b></div>
+          <div><small className="hint">지출</small><b className="num">{won(s.expense)}</b></div>
+          <div><small className="hint">잔액</small><b className={`num${net < 0 ? ' neg' : ''}`}>{won(net)}</b></div>
+        </div>
+        <div className="lg-sum-sub">
+          <span>고정지출 <b className="num">{man(fixedExp)}</b></span>
+          <span>변동지출 <b className="num">{man(s.expense - fixedExp)}</b></span>
+          {saveRate !== null && <span>저축률 <b className={`num${saveRate < 0 ? ' neg' : ''}`}>{saveRate}%</b></span>}
+          {dayNo > 0 && <span>하루 평균 <b className="num">{man(s.expense / dayNo)}</b></span>}
+        </div>
+        {showBudget && (
+          <div className="lg-budget">
+            <div className="lg-budget-head">
+              <span>예산 {man(budgetTotal)} 중 <b>{Math.round((s.expense / budgetTotal) * 100)}%</b></span>
+              <span className={budgetLeft < 0 ? 'neg' : ''}>{budgetLeft >= 0 ? `남은 예산 ${man(budgetLeft)}` : `${man(-budgetLeft)} 초과`}</span>
+            </div>
+            <div className="cat-track">
+              <div className={`cat-fill${budgetLeft < 0 ? ' over' : ''}`} style={{ width: `${Math.min(100, (s.expense / budgetTotal) * 100)}%` }} />
+              {isNow && <div className="cat-budget" style={{ left: `${(dayNo / daysInMonth) * 100}%` }} title="오늘" />}
+            </div>
+            {isNow && budgetLeft > 0 && <small className="hint">남은 {daysLeft}일 동안 하루 {man(budgetLeft / daysLeft)}원씩 쓸 수 있어요</small>}
+          </div>
+        )}
         {(ps.expense > 0 || ps.income > 0) && (
-          <p className="hint full">지난달보다 지출 {delta(s.expense - ps.expense)}{isPast || closed ? '' : ' (이번 달 진행 중)'}</p>
+          <small className="hint">지난달보다 지출 {delta(s.expense - ps.expense)}{isPast || closed ? '' : ' (이번 달 진행 중)'}</small>
         )}
       </div>
 
@@ -156,77 +194,141 @@ export default function LedgerPage() {
         </div>
       )}
 
-      {catRows.length > 0 && (
-        <div className="card">
-          <h3 className="home-title">항목별 지출</h3>
-          <div className="cat-bars">
-            {catRows.map(([c, v]) => {
-              const b = owner === '전체' ? budgets[c] || 0 : 0
-              const prev = ps.byCat[c] ?? 0
-              return (
-                <div key={c} className="cat-row">
-                  <div className="cat-label"><span>{c}</span><span className="num">{won(v)}{b > 0 && <small className={v > b ? 'neg' : 'hint'}> / {man(b)}</small>}</span></div>
-                  <div className="cat-track">
-                    <div className={`cat-fill${b > 0 && v > b ? ' over' : ''}`} style={{ width: `${(v / maxCat) * 100}%` }} />
-                    {b > 0 && <div className="cat-budget" style={{ left: `${(b / maxCat) * 100}%` }} title="예산" />}
-                  </div>
-                  {prev > 0 && <small className="hint">지난달 {man(prev)} · {delta(v - prev)}</small>}
-                </div>
-              )
-            })}
-          </div>
-        </div>
-      )}
-
-      {cardRows.length > 1 && (
-        <div className="card">
-          <h3 className="home-title">카드별 지출</h3>
-          <ul className="list card-sum">
-            {cardRows.map(([m, v]) => <li key={m}><span>💳 {m}</span><span className="num">{won(v)}</span></li>)}
-          </ul>
-        </div>
-      )}
-
-      <div className="card">
-        <h3 className="home-title">내역 ({view.length}건)</h3>
-        {!view.length && <Empty>{label(month)} 내역이 없어요. 직접 넣거나 카드·은행 파일을 가져오세요.</Empty>}
-        {byDate.map(([d, list]) => (
-          <div key={d} className="day-group">
-            <div className="day-head hint">{Number(d.slice(5, 7))}월 {Number(d.slice(8))}일 ({'일월화수목금토'[new Date(d).getDay()]})</div>
-            <ul className="list">
-              {list.map((r) => (
-                <li key={r.id} onClick={() => !closed && setEdit({ id: r.id, date: r.date, kind: r.kind, amount: String(r.amount), category: r.category ?? '', owner: r.owner ?? '', method: r.method ?? '', memo: r.memo ?? '', fixed: r.fixed })}>
-                  <span className="row-link">
-                    <b>{r.memo || r.category}</b>
-                    <small className="hint"> {r.category}{r.owner ? ` · ${r.owner}` : ''}{r.method ? ` · ${r.method}` : ''}{r.fixed ? ' · 고정' : ''}</small>
-                  </span>
-                  <span className={r.kind === 'income' ? 'num inc' : 'num'}>{r.kind === 'income' ? '+' : '−'}{Number(r.amount).toLocaleString('ko-KR')}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
+      <div className="seg wide">
+        {([['list', '내역'], ['cal', '달력'], ['stat', '분석·정산']] as const).map(([k, t]) => (
+          <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{t}</button>
         ))}
       </div>
 
-      <div className="card settle-card">
-        {closed && rec ? (
-          <>
-            <h3 className="home-title">{label(month)} 정산 {rec.rating ? '★'.repeat(rec.rating) + '☆'.repeat(5 - rec.rating) : ''}</h3>
-            {rec.good && <p><b>잘한 점</b> {rec.good}</p>}
-            {rec.bad && <p><b>아쉬운 점</b> {rec.bad}</p>}
-            {rec.next_goal && <p><b>다음 달 목표</b> {rec.next_goal}</p>}
-            <div className="toolbar"><button className="secondary" onClick={() => setSettle(true)}>정산 고치기</button><button className="ghost" onClick={reopen}>다시 열기</button></div>
-          </>
-        ) : (
-          <>
-            <h3 className="home-title">{label(month)} 정산</h3>
-            <p className="hint">달이 끝나면 지난달과 비교해 보고, 잘한 점·아쉬운 점·다음 달 목표를 적어 마감해요. 마감한 달은 실수로 고쳐지지 않게 잠겨요.</p>
-            <button onClick={() => setSettle(true)}>{label(month)} 정산하기</button>
-          </>
-        )}
-      </div>
+      {tab === 'list' && (
+        <div className="card">
+          <div className="lg-filter">
+            <div className="seg">
+              {([['all', '전체'], ['expense', '지출'], ['income', '수입']] as const).map(([k, t]) => (
+                <button key={k} className={kindFilter === k ? 'on' : ''} onClick={() => setKindFilter(k)}>{t}</button>
+              ))}
+            </div>
+            <select value={catFilter} onChange={(e) => setCatFilter(e.target.value)} aria-label="항목">
+              <option value="">모든 항목</option>
+              {[...o.expense, ...o.income].map((c) => c.name).filter((n, i, a) => a.indexOf(n) === i).map((n) => <option key={n}>{n}</option>)}
+            </select>
+          </div>
+          {dayF && <button className="chip on lg-daychip" onClick={() => setDayFilter('')}>{dayLabel(dayF)}만 보기 ✕</button>}
+          {!listed.length && <Empty>{view.length ? '조건에 맞는 내역이 없어요.' : `${label(month)} 내역이 없어요. 직접 넣거나 카드·은행 파일을 가져오세요.`}</Empty>}
+          {listed.length > 0 && (
+            <div className="lg-book">
+              <div className="lg-row lg-headrow"><span>날짜</span><span>내용</span><span className="r">금액</span></div>
+              {listed.map((r, i) => {
+                const first = i === 0 || listed[i - 1].date !== r.date
+                const dt = dayTotals[r.date]
+                const dow = new Date(r.date).getDay()
+                return (
+                  <div key={r.id} className={`lg-row${first ? ' first' : ''}${closed ? '' : ' tap'}`} onClick={() => openEdit(r)}>
+                    <span className="lg-date">
+                      {first && <>
+                        <b className={dow === 0 ? 'sun' : dow === 6 ? 'sat' : ''}>{Number(r.date.slice(8))}<small>{'일월화수목금토'[dow]}</small></b>
+                        {dt.exp > 0 && <small className="num">−{man(dt.exp)}</small>}
+                      </>}
+                    </span>
+                    <span className="lg-what">
+                      <b>{r.memo || r.category}</b>
+                      <small className="hint">{[r.category, r.owner, r.method, r.fixed ? '고정' : ''].filter(Boolean).join(' · ')}</small>
+                    </span>
+                    <span className={`num r lg-amt${r.kind === 'income' ? ' inc' : ''}`}>{r.kind === 'income' ? '+' : ''}{Number(r.amount).toLocaleString('ko-KR')}</span>
+                  </div>
+                )
+              })}
+              <div className="lg-row lg-foot">
+                <span></span>
+                <span>합계 {listed.length}건</span>
+                <span className="r num">
+                  {listedSum.income > 0 && <small className="inc">+{listedSum.income.toLocaleString('ko-KR')}</small>}
+                  {listedSum.expense > 0 && <b>{listedSum.expense.toLocaleString('ko-KR')}</b>}
+                </span>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
-      <MonthHistory months={months} onPick={setMonth} />
+      {tab === 'cal' && (
+        <div className="card">
+          <div className="lg-cal">
+            {'일월화수목금토'.split('').map((w) => <span key={w} className="lg-cal-w">{w}</span>)}
+            {Array.from({ length: new Date(`${month}-01T00:00`).getDay() }, (_, i) => <span key={`b${i}`} />)}
+            {Array.from({ length: daysInMonth }, (_, i) => {
+              const d = `${month}-${String(i + 1).padStart(2, '0')}`
+              const t = dayTotals[d]
+              return (
+                <button key={d} type="button" className={`lg-cal-d${d === today() ? ' today' : ''}${t ? '' : ' blank'}`} disabled={!t}
+                  onClick={() => { setDayFilter(d); setTab('list') }}>
+                  <span>{i + 1}</span>
+                  {t?.inc ? <small className="inc">+{man(t.inc)}</small> : null}
+                  {t?.exp ? <small>{man(t.exp)}</small> : null}
+                </button>
+              )
+            })}
+          </div>
+          <p className="hint lg-cal-note">숫자는 그날 쓴 돈이에요. 날짜를 누르면 그날 내역을 봐요.</p>
+        </div>
+      )}
+
+      {tab === 'stat' && <>
+        {catRows.length > 0 && (
+          <div className="card">
+            <h3 className="home-title">항목별 지출</h3>
+            <div className="cat-bars">
+              {catRows.map(([c, v]) => {
+                const b = owner === '전체' ? budgets[c] || 0 : 0
+                const prev = ps.byCat[c] ?? 0
+                return (
+                  <div key={c} className="cat-row">
+                    <div className="cat-label"><span>{c} <small className="hint">{Math.round((v / s.expense) * 100)}%</small></span><span className="num">{won(v)}{b > 0 && <small className={v > b ? 'neg' : 'hint'}> / {man(b)}</small>}</span></div>
+                    <div className="cat-track">
+                      <div className={`cat-fill${b > 0 && v > b ? ' over' : ''}`} style={{ width: `${(v / maxCat) * 100}%` }} />
+                      {b > 0 && <div className="cat-budget" style={{ left: `${(b / maxCat) * 100}%` }} title="예산" />}
+                    </div>
+                    {prev > 0 && <small className="hint">지난달 {man(prev)} · {delta(v - prev)}</small>}
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+        )}
+
+        {(cardRows.length > 1 || ownerRows.length > 1) && (
+          <div className="card lg-split">
+            {ownerRows.length > 1 && <div>
+              <h3 className="home-title">사람별 지출</h3>
+              <ul className="list card-sum">{ownerRows.map(([m, v]) => <li key={m}><span>{m}</span><span className="num">{won(v)}</span></li>)}</ul>
+            </div>}
+            {cardRows.length > 1 && <div>
+              <h3 className="home-title">결제수단별 지출</h3>
+              <ul className="list card-sum">{cardRows.map(([m, v]) => <li key={m}><span>💳 {m}</span><span className="num">{won(v)}</span></li>)}</ul>
+            </div>}
+          </div>
+        )}
+
+        <div className="card settle-card">
+          {closed && rec ? (
+            <>
+              <h3 className="home-title">{label(month)} 정산 {rec.rating ? '★'.repeat(rec.rating) + '☆'.repeat(5 - rec.rating) : ''}</h3>
+              {rec.good && <p><b>잘한 점</b> {rec.good}</p>}
+              {rec.bad && <p><b>아쉬운 점</b> {rec.bad}</p>}
+              {rec.next_goal && <p><b>다음 달 목표</b> {rec.next_goal}</p>}
+              <div className="toolbar"><button className="secondary" onClick={() => setSettle(true)}>정산 고치기</button><button className="ghost" onClick={reopen}>다시 열기</button></div>
+            </>
+          ) : (
+            <>
+              <h3 className="home-title">{label(month)} 정산</h3>
+              <p className="hint">달이 끝나면 지난달과 비교해 보고, 잘한 점·아쉬운 점·다음 달 목표를 적어 마감해요. 마감한 달은 실수로 고쳐지지 않게 잠겨요.</p>
+              <button onClick={() => setSettle(true)}>{label(month)} 정산하기</button>
+            </>
+          )}
+        </div>
+
+        <MonthHistory months={months} onPick={setMonth} />
+      </>}
 
       {edit && (
         <Modal title={`${edit.id ? '내역 고치기' : edit.kind === 'expense' ? '지출' : '수입'}`} onClose={() => setEdit(null)}>
@@ -266,6 +368,7 @@ export default function LedgerPage() {
 }
 
 const label = (m: string) => `${m.slice(0, 4)}년 ${Number(m.slice(5, 7))}월`
+const dayLabel = (d: string) => `${Number(d.slice(5, 7))}월 ${Number(d.slice(8))}일`
 const delta = (d: number) => (d === 0 ? '같음' : d > 0 ? `${man(d)}원 늘었어요` : `${man(-d)}원 줄었어요`)
 
 function MonthHistory({ months, onPick }: { months: LedgerMonth[]; onPick: (m: string) => void }) {
