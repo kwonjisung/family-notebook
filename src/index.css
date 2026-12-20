@@ -595,3 +595,19 @@ a.widget:hover { border-color: rgba(var(--tint), .28); }
 .pmap-pin { background: none; border: 0; }
 .pmap-dot { display: flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 50%; background: #fff; border: 2px solid var(--accent); box-shadow: 0 2px 6px #0005; font-size: 18px; }
 .pmap-dot.visited { border-color: #6aabf1; opacity: .85; }
+/* 진행 표시 (TaskProgress) */
+.tprog { padding: 6px 0 2px; }
+.tprog-title { margin: 0 0 10px; }
+.tprog-bar { height: 8px; border-radius: 999px; background: var(--track); overflow: hidden; }
+.tprog-bar span { display: block; height: 100%; border-radius: 999px; background: var(--accent); transition: width .25s linear; }
+.tprog-meta { display: flex; justify-content: space-between; margin: 8px 0 6px; font-size: .92rem; }
+.tprog-meta span { color: var(--muted); font-variant-numeric: tabular-nums; }
+.tprog-steps { list-style: none; padding: 0; margin: 0 0 6px; font-size: .85rem; color: var(--faint); display: flex; flex-direction: column; gap: 3px; }
+.tprog-steps .done { color: var(--muted); }
+.tprog-steps .now { color: var(--ink); font-weight: 600; }
+.place-bar { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
+.place-bar .place-search { margin: 0; flex: 1; }
+.place-bar .chip { white-space: nowrap; }
+.place-filter { display: flex; flex-direction: column; gap: 6px; padding: 12px; border-radius: 16px; background: var(--card); border: 1px solid var(--glass-border); margin-bottom: 12px; }
+.place-filter .place-cats { margin-bottom: 4px; }
+.place-reset { align-self: flex-start; color: var(--accent); padding: 0 4px; font-size: .85rem; }

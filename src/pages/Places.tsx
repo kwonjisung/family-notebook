@@ -4,7 +4,8 @@
  * - 확인한 장소의 주소·전화·영업시간·핵심 정보·알아둘 점을 AI가 채워 줌 (저장 전에 고칠 수 있음)
  * - 가볼 곳 / 다녀온 곳(별점), 일정에 넣기, 여행 세부 일정에 넣기
  */
-import { Suspense, lazy, useMemo, useState } from 'react'
+import { Suspense, lazy, useMemo, useRef, useState } from 'react'
+import TaskProgress from '../components/TaskProgress'
 import { supabase } from '../lib/supabase'
 import { useFamily, useRows } from '../lib/app'
 import { today } from '../lib/dates'
@@ -12,10 +13,11 @@ import type { Trip } from '../lib/types'
 import { Empty, Field, Modal, PageHeader } from '../components/ui'
 import RecordTabs from '../components/RecordTabs'
 import {
-  CAT_ICON, PLACE_CATS, geocodePlaces, kakaoMap, naverMap, placeDetail, searchPlaces,
+  CAT_ICON, PLACE_CATS, areaOf, distKm, geocodePlaces, kakaoMap, naverMap, placeDetail, searchPlaces,
   type Place, type PlaceCandidate, type PlaceDetail,
 } from '../lib/places'
 
+const DETAIL_STEPS = ['장소 확인', '웹에서 정보 찾기', '주소·연락처·영업시간 정리', '핵심 정보·알아둘 점 정리', '마무리']
 const PlaceMap = lazy(() => import('../components/PlaceMap'))
 
 type Draft = {
@@ -47,7 +49,7 @@ type AddStep =
   | { step: 'query'; query: string; memo: string; error?: string }
   | { step: 'searching'; query: string; memo: string }
   | { step: 'pick'; query: string; memo: string; candidates: PlaceCandidate[]; grounded: boolean }
-  | { step: 'filling'; name: string }
+  | { step: 'filling'; name: string; base: Draft }
 
 export default function Places() {
   const family = useFamily()
@@ -59,15 +61,17 @@ export default function Places() {
   const [add, setAdd] = useState<AddStep | null>(null)
   const [edit, setEdit] = useState<Draft | null>(null)
   const [view, setView] = useState<Place | null>(null)
-  const [busy, setBusy] = useState('')
+  const [busy, setBusy] = useState<Place | null>(null)
+  // 진행 중인 요청 번호. 그만두기를 누르면 올려서 늦게 온 결과를 버림
+  const run = useRef(0)
   const [toCal, setToCal] = useState<{ date: string; time: string } | null>(null)
   const [toTrip, setToTrip] = useState<{ trip_id: string; day: string } | null>(null)
   const [mode, setMode] = useState<'list' | 'map'>('list')
   const [locating, setLocating] = useState('')
 
   // 지도 보기: 좌표 없는 장소는 주소로 좌표를 찾아 저장
-  const openMap = async () => {
-    setMode('map')
+  const openMap = () => { setMode('map'); fillCoords() }
+  const fillCoords = async () => {
     const missing = rows.filter((p) => p.lat == null && (p.address || p.name))
     if (!missing.length) return
     setLocating(`${missing.length}곳 위치 찾는 중…`)
@@ -80,23 +84,57 @@ export default function Places() {
     } catch (e) { setLocating(`위치를 찾지 못했어요: ${(e as Error).message}`) }
   }
 
+  const [area, setArea] = useState('전체')
+  const [tag, setTag] = useState('')
+  const [sort, setSort] = useState<'recent' | 'name' | 'near'>('recent')
+  const [here, setHere] = useState<{ lat: number; lng: number } | null>(null)
+  const [showFilter, setShowFilter] = useState(false)
+
+  const inTab = useMemo(() => rows.filter((p) => p.status === tab), [rows, tab])
   const list = useMemo(() => {
     const t = text.trim().toLowerCase()
-    return rows.filter((p) => p.status === tab && (cat === '전체' || p.category === cat) &&
+    const out = inTab.filter((p) => (cat === '전체' || p.category === cat) && (area === '전체' || areaOf(p) === area) &&
+      (!tag || p.tags.includes(tag)) &&
       (!t || [p.name, p.region, p.address, p.summary, p.memo, ...p.tags].some((v) => v?.toLowerCase().includes(t))))
-  }, [rows, tab, cat, text])
-  const cats = ['전체', ...PLACE_CATS.filter((c) => rows.some((p) => p.status === tab && p.category === c))]
+    if (sort === 'name') out.sort((a, b) => a.name.localeCompare(b.name, 'ko'))
+    else if (sort === 'near' && here) {
+      const d = (p: Place) => (p.lat != null && p.lng != null ? distKm(here, { lat: p.lat, lng: p.lng }) : Infinity)
+      out.sort((a, b) => d(a) - d(b))
+    }
+    return out
+  }, [inTab, cat, area, tag, text, sort, here])
+  const cats = ['전체', ...PLACE_CATS.filter((c) => inTab.some((p) => p.category === c))]
+  // 지역·태그는 많은 순으로
+  const countBy = (vals: string[]) => [...vals.reduce((m, v) => m.set(v, (m.get(v) ?? 0) + 1), new Map<string, number>())].sort((a, b) => b[1] - a[1])
+  const areas = countBy(inTab.map(areaOf).filter(Boolean))
+  const tags = countBy(inTab.flatMap((p) => p.tags)).slice(0, 12)
+  const filtered = cat !== '전체' || area !== '전체' || !!tag || !!text.trim()
+  const resetFilter = () => { setCat('전체'); setArea('전체'); setTag(''); setText('') }
+
+  // 가까운 순: 내 위치를 한 번 묻고, 좌표 없는 장소는 위치를 찾아 둠
+  const sortNear = () => {
+    if (!navigator.geolocation) return alert('이 기기에서는 위치를 쓸 수 없어요')
+    setLocating('내 위치 확인 중…')
+    navigator.geolocation.getCurrentPosition(
+      (pos) => { setHere({ lat: pos.coords.latitude, lng: pos.coords.longitude }); setSort('near'); setLocating(''); fillCoords() },
+      () => { setLocating(''); alert('위치 권한이 없어서 가까운 순으로 볼 수 없어요') },
+      { timeout: 10000, maximumAge: 300000 },
+    )
+  }
   const counts = { want: rows.filter((p) => p.status === 'want').length, visited: rows.filter((p) => p.status === 'visited').length }
 
   // ── 추가: 찾기 → 이 장소가 맞나요? → 정보 채우기 → 확인·저장
   const search = async (query: string, memo: string) => {
     if (!query.trim()) return
     setAdd({ step: 'searching', query, memo })
+    const id = ++run.current
     try {
       const r = await searchPlaces(query.trim())
+      if (id !== run.current) return
       if (!r.candidates.length) return setAdd({ step: 'query', query, memo, error: '찾지 못했어요. 지역 이름을 붙여 보세요 (예: 강릉 툇마루).' })
       setAdd({ step: 'pick', query, memo, candidates: r.candidates, grounded: r.grounded })
     } catch (e) {
+      if (id !== run.current) return
       setAdd({ step: 'query', query, memo, error: (e as Error).message })
     }
   }
@@ -104,23 +142,28 @@ export default function Places() {
     const base: Draft = c
       ? { ...blank, name: c.name, category: c.category, region: c.region, address: c.address, phone: c.phone ?? '', map_url: c.map_url ?? '', summary: c.summary, memo, lat: c.lat ?? null, lng: c.lng ?? null }
       : { ...blank, name: query.trim(), memo }
-    setAdd({ step: 'filling', name: base.name })
+    setAdd({ step: 'filling', name: base.name, base })
+    const id = ++run.current
     try {
       const x = await placeDetail(base.name, base.address, memo || undefined)
+      if (id !== run.current) return
       setEdit(merge(base, x, !!c?.phone || !!c?.map_url))
     } catch (e) {
+      if (id !== run.current) return
       alert(`자세한 정보를 채우지 못했어요: ${(e as Error).message}\n찾은 내용만 넣어 둘게요.`)
       setEdit(base)
     }
     setAdd(null)
   }
   const refresh = async (p: Place) => {
-    setBusy('정보를 새로 찾는 중…')
+    setBusy(p)
+    const id = ++run.current
     try {
       const x = await placeDetail(p.name, p.address ?? '')
+      if (id !== run.current) return
       setView(null); setEdit(merge(fromPlace(p), x, !!p.map_url))
-    } catch (e) { alert((e as Error).message) }
-    setBusy('')
+    } catch (e) { if (id === run.current) alert((e as Error).message) }
+    if (id === run.current) setBusy(null)
   }
 
   const save = async () => {
@@ -176,21 +219,38 @@ export default function Places() {
       <RecordTabs />
       <PageHeader title="📍 갈만한 곳" action={<button onClick={() => setAdd({ step: 'query', query: '', memo: '' })}>+ 장소</button>} />
       <div className="chips place-tabs">
-        <button className={`chip ${tab === 'want' ? 'on' : ''}`} onClick={() => { setTab('want'); setCat('전체') }}>가볼 곳 {counts.want}</button>
-        <button className={`chip ${tab === 'visited' ? 'on' : ''}`} onClick={() => { setTab('visited'); setCat('전체') }}>다녀온 곳 {counts.visited}</button>
+        <button className={`chip ${tab === 'want' ? 'on' : ''}`} onClick={() => { setTab('want'); setCat('전체'); setArea('전체'); setTag('') }}>가볼 곳 {counts.want}</button>
+        <button className={`chip ${tab === 'visited' ? 'on' : ''}`} onClick={() => { setTab('visited'); setCat('전체'); setArea('전체'); setTag('') }}>다녀온 곳 {counts.visited}</button>
         {rows.length > 0 && <button className="chip place-mode" onClick={() => (mode === 'map' ? setMode('list') : openMap())}>{mode === 'map' ? '☰ 목록' : '🗺️ 지도로 보기'}</button>}
       </div>
       {rows.length > 0 && (
         <>
-          <input className="place-search" placeholder="이름·지역·태그로 찾기" value={text} onChange={(e) => setText(e.target.value)} />
-          {cats.length > 2 && <div className="chips place-cats">{cats.map((c) => <button key={c} className={`chip ${cat === c ? 'on' : ''}`} onClick={() => setCat(c)}>{c === '전체' ? c : `${CAT_ICON[c]} ${c}`}</button>)}</div>}
+          <div className="place-bar">
+            <input className="place-search" placeholder="이름·지역·태그로 찾기" value={text} onChange={(e) => setText(e.target.value)} />
+            <button className={`chip ${showFilter || filtered ? 'on' : ''}`} onClick={() => setShowFilter(!showFilter)}>필터{filtered ? ' •' : ''}</button>
+          </div>
+          {showFilter && (
+            <div className="place-filter">
+              {cats.length > 2 && <><small className="hint">종류</small><div className="chips place-cats">{cats.map((c) => <button key={c} className={`chip ${cat === c ? 'on' : ''}`} onClick={() => setCat(c)}>{c === '전체' ? c : `${CAT_ICON[c]} ${c}`}</button>)}</div></>}
+              {areas.length > 1 && <><small className="hint">지역</small><div className="chips place-cats">{[['전체', inTab.length] as [string, number], ...areas].map(([a, n]) => <button key={a} className={`chip ${area === a ? 'on' : ''}`} onClick={() => setArea(a)}>{a} {n}</button>)}</div></>}
+              {tags.length > 0 && <><small className="hint">태그</small><div className="chips place-cats">{tags.map(([t, n]) => <button key={t} className={`chip ${tag === t ? 'on' : ''}`} onClick={() => setTag(tag === t ? '' : t)}>#{t} {n}</button>)}</div></>}
+              <small className="hint">정렬</small>
+              <div className="chips">
+                <button className={`chip ${sort === 'recent' ? 'on' : ''}`} onClick={() => setSort('recent')}>최근 추가순</button>
+                <button className={`chip ${sort === 'name' ? 'on' : ''}`} onClick={() => setSort('name')}>이름순</button>
+                <button className={`chip ${sort === 'near' ? 'on' : ''}`} onClick={sortNear}>📍 가까운 순</button>
+              </div>
+              {filtered && <button className="ghost place-reset" onClick={resetFilter}>필터 지우기</button>}
+            </div>
+          )}
+          {!showFilter && filtered && <p className="hint">{[cat !== '전체' && cat, area !== '전체' && area, tag && `#${tag}`, text.trim() && `"${text.trim()}"`].filter(Boolean).join(' · ')} · {list.length}곳 <button className="ghost place-reset" onClick={resetFilter}>지우기</button></p>}
         </>
       )}
       {!loading && !rows.length && <Empty>가 보고 싶은 식당, 카페, 아이랑 갈 곳, 여행지를 모아 두세요. 이름만 적으면 "이 장소가 맞나요?" 확인하고, 주소·전화·영업시간·핵심 정보는 자동으로 채워 드려요.</Empty>}
       {rows.length > 0 && !list.length && <Empty>{tab === 'want' ? '조건에 맞는 가볼 곳이 없어요.' : '아직 다녀온 곳이 없어요. 가 본 곳은 "다녀왔어요"를 누르세요.'}</Empty>}
+      {locating && <p className="hint">{locating}</p>}
       {mode === 'map' && list.length > 0 && (
         <>
-          {locating && <p className="hint">{locating}</p>}
           <Suspense fallback={<p className="hint">지도 불러오는 중…</p>}><PlaceMap places={list} onPick={setView} /></Suspense>
           <p className="hint">핀을 누르면 장소 정보가 열려요. 주황 테두리는 가볼 곳, 파란 테두리는 다녀온 곳이에요.</p>
         </>
@@ -201,7 +261,7 @@ export default function Places() {
             <span className="place-icon">{CAT_ICON[p.category] ?? '📍'}</span>
             <span className="place-text">
               <b>{p.name}{p.rating ? <small className="place-stars"> {'★'.repeat(p.rating)}</small> : null}</b>
-              <small className="hint">{[p.region, p.category].filter(Boolean).join(' · ')}</small>
+              <small className="hint">{[p.region, p.category, sort === 'near' && here && p.lat != null && p.lng != null ? `${distKm(here, { lat: p.lat, lng: p.lng }).toFixed(1)}km` : ''].filter(Boolean).join(' · ')}</small>
               {p.summary && <small className="place-sum">{p.summary}</small>}
               {p.tags.length > 0 && <span className="place-tags">{p.tags.slice(0, 4).map((t) => <i key={t}>#{t}</i>)}</span>}
             </span>
@@ -222,6 +282,7 @@ export default function Places() {
               onChange={(e) => setAdd({ step: 'query', query: add.query, memo: e.target.value })} />
           </Field>
           {add.step === 'query' && add.error && <p className="place-err">{add.error}</p>}
+          {add.step === 'searching' && <TaskProgress expected={4} steps={['장소 후보 찾기', '주소·전화 확인', '목록 정리']} />}
           <p className="hint">이름이나 핵심만 적으면 후보를 찾아 보여드려요. 맞는 곳을 고르면 주소·연락처·영업시간·핵심 정보를 채워요.</p>
           <div className="actions">
             {add.step === 'query' && add.error && <button className="secondary" onClick={() => confirm(null, add.memo, add.query)} disabled={!add.query.trim()}>그냥 이 이름으로</button>}
@@ -253,10 +314,16 @@ export default function Places() {
       )}
       {add?.step === 'filling' && (
         <Modal title="정보 채우는 중" onClose={() => {}}>
-          <p className="place-loading">🔎 <b>{add.name}</b>의 주소·연락처·영업시간·핵심 정보를 찾고 있어요…<br /><small className="hint">10~30초쯤 걸려요</small></p>
+          <TaskProgress title={`🔎 ${add.name}`} expected={25} steps={DETAIL_STEPS} />
+          <div className="actions"><button className="secondary" onClick={() => { run.current++; setEdit(add.base); setAdd(null) }}>그만하고 찾은 내용만 넣기</button></div>
         </Modal>
       )}
-      {busy && <Modal title="잠깐만요" onClose={() => {}}><p className="place-loading">{busy}</p></Modal>}
+      {busy && (
+        <Modal title="정보 새로 찾는 중" onClose={() => {}}>
+          <TaskProgress title={`🔎 ${busy.name}`} expected={25} steps={DETAIL_STEPS} />
+          <div className="actions"><button className="secondary" onClick={() => { run.current++; setBusy(null) }}>그만두기</button></div>
+        </Modal>
+      )}
 
       {/* ── 확인·수정 */}
       {edit && (

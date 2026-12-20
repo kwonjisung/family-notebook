@@ -140,20 +140,34 @@ Deno.serve(async (req) => {
     const system = detail ? DETAIL_SYSTEM : SEARCH_SYSTEM
     const schema = detail ? DETAIL_SCHEMA : SEARCH_SCHEMA
     // useSearch=false: 검색 한도(429)에 걸렸을 때 검색 없이 AI 지식만으로 한 번 더 (결과에 grounded:false)
-    const call = (generationConfig: Record<string, unknown>, useSearch = true) => fetch(ENDPOINT, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: useSearch ? system : system + NO_SEARCH } ] },
-        contents: [{ role: 'user', parts: [{ text: prompt }] }],
-        ...(useSearch ? { tools: [{ google_search: {} }] } : {}),
-        generationConfig,
-      }),
-    })
-    // Gemini가 잠깐 바쁠 때(503·500) 두 번까지 다시 시도
+    // 함수 전체 제한(약 150초) 안에 끝나도록: 요청 하나는 최대 55초, 전체는 100초 안에서만 다시 시도
+    const started = Date.now()
+    const left = () => 100_000 - (Date.now() - started)
+    const call = async (generationConfig: Record<string, unknown>, useSearch = true): Promise<Response> => {
+      const ms = Math.min(55_000, left())
+      if (ms < 5_000) return new Response('time budget used', { status: 504 })
+      try {
+        return await fetch(ENDPOINT, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+          signal: AbortSignal.timeout(ms),
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: useSearch ? system : system + NO_SEARCH }] },
+            contents: [{ role: 'user', parts: [{ text: prompt }] }],
+            ...(useSearch ? { tools: [{ google_search: {} }] } : {}),
+            // 생각 단계를 줄여 응답을 빠르게 (장소 정리는 깊은 추론이 필요 없음)
+            generationConfig: { ...generationConfig, ...(Object.keys(generationConfig).length ? { thinkingConfig: { thinkingLevel: 'low' } } : {}) },
+          }),
+        })
+      } catch (e) {
+        console.log('Gemini 응답 시간 초과', String(e))
+        return new Response('timeout', { status: 504 })
+      }
+    }
+    // Gemini가 잠깐 바쁘거나(503·500) 응답이 늦을 때(504) 두 번까지 다시 시도
     const send = async (cfg: Record<string, unknown>, search: boolean) => {
       let r = await call(cfg, search)
-      for (let i = 0; i < 2 && (r.status === 503 || r.status === 500); i++) {
+      for (let i = 0; i < 2 && (r.status === 503 || r.status === 500 || r.status === 504) && left() > 15_000; i++) {
         await new Promise((ok) => setTimeout(ok, 2000 * (i + 1)))
         r = await call(cfg, search)
       }
@@ -168,12 +182,14 @@ Deno.serve(async (req) => {
       console.log('검색 연결 한도 429 → 검색 없이:', (await res.text()).slice(0, 200))
       useSearch = false
       res = await send(structured, false)
+      if (res.status === 400) res = await send({}, false)
     }
     if (res.status === 400 || res.status === 403) {
       const t = await res.text()
       return json({ error: 'Gemini 요청이 거절됐어요 (API 키 확인 필요)', detail: t.slice(0, 300) }, 500)
     }
     if (res.status === 429) return json({ error: 'AI 사용 한도에 걸렸어요. 잠시 후 다시 시도해주세요', detail: (await res.text()).slice(0, 300) }, 429)
+    if (res.status === 504) return json({ error: 'AI 응답이 너무 늦어요. 조금 뒤 다시 시도해주세요' }, 504)
     if (!res.ok) return json({ error: res.status === 503 ? 'Gemini 서버가 잠깐 바빠요. 조금 뒤 다시 시도해주세요' : `검색 서버 오류 (${res.status})` }, 502)
     const data = await res.json()
     const cand = data.candidates?.[0]
