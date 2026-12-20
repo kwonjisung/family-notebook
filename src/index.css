@@ -508,3 +508,34 @@ a.widget:hover { border-color: rgba(var(--tint), .28); }
 .theme-swatch i { display: block; height: 30px; flex: 1; border-radius: 10px; }
 .theme-swatch i:last-child { flex: none; width: 30px; border-radius: 50%; }
 .theme-name { display: block; padding: 8px 10px; font-weight: 600; background: var(--card); }
+
+/* 갈만한 곳 (/places) */
+.place-tabs { margin-bottom: 10px; }
+.place-search { margin-bottom: 10px; }
+.place-cats { margin-bottom: 12px; flex-wrap: nowrap; overflow-x: auto; }
+.place-cats .chip { white-space: nowrap; }
+.place-list, .place-cands { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; }
+.place-card, .place-cand { display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px; border-radius: 20px; background: var(--card); border: 1px solid var(--glass-border); color: var(--ink); text-align: left; font-weight: 500; width: 100%; }
+.place-cand { align-items: center; }
+.place-icon { font-size: 1.6rem; line-height: 1.2; }
+.place-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.place-sum { color: var(--ink); opacity: .85; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.place-stars { color: var(--accent); font-size: .8rem; }
+.place-tags { display: flex; flex-wrap: wrap; gap: 6px; font-size: .78rem; color: var(--accent); }
+.place-tags i { font-style: normal; }
+.place-yes { background: var(--accent); color: var(--on-accent); border-radius: 999px; padding: .3em .8em; font-size: .85rem; font-weight: 700; white-space: nowrap; }
+.place-warn { background: var(--hi); border: 1px solid var(--accent); border-radius: 12px; padding: 8px 12px; font-size: .88rem; }
+.place-err { color: var(--danger); font-size: .9rem; }
+.place-loading { text-align: center; padding: 20px 0; line-height: 1.7; }
+.place-view dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; margin: 10px 0; font-size: .95rem; }
+.place-view dt { color: var(--muted); }
+.place-view dd { margin: 0; word-break: break-all; }
+.place-view h3 { margin-top: 14px; font-size: .95rem; color: var(--muted); }
+.place-view ul { margin: 4px 0; padding-left: 1.2em; }
+.place-view p { margin: 4px 0; }
+.place-links { display: flex; gap: 8px; margin: 6px 0 4px; }
+.place-src a { margin-right: 8px; }
+.place-rate { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; }
+.place-rate .ghost { color: var(--accent); font-size: 1.3rem; padding: 0 2px; }
+.place-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.place-actions button { flex: 1 1 auto; }

@@ -1,0 +1,317 @@
+/**
+ * 우리집 › 갈만한 곳 (/places): 나중에 가 보고 싶은 곳을 모아 두고 골라 쓰기
+ * - 장소 이름이나 핵심만 적으면 후보를 찾아 "이 장소가 맞나요?" 확인
+ * - 확인한 장소의 주소·전화·영업시간·핵심 정보·알아둘 점을 AI가 채워 줌 (저장 전에 고칠 수 있음)
+ * - 가볼 곳 / 다녀온 곳(별점), 일정에 넣기, 여행 세부 일정에 넣기
+ */
+import { useMemo, useState } from 'react'
+import { supabase } from '../lib/supabase'
+import { useFamily, useRows } from '../lib/app'
+import { today } from '../lib/dates'
+import type { Trip } from '../lib/types'
+import { Empty, Field, Modal, PageHeader } from '../components/ui'
+import {
+  CAT_ICON, PLACE_CATS, kakaoMap, naverMap, placeDetail, searchPlaces,
+  type Place, type PlaceCandidate, type PlaceDetail,
+} from '../lib/places'
+
+type Draft = {
+  id?: string; name: string; category: string; region: string; address: string; phone: string; hours: string
+  website: string; map_url: string; summary: string; highlights: string; tips: string; tags: string; memo: string
+  sources: { title: string; url: string }[]; info_checked_at: string | null; grounded?: boolean
+}
+const blank: Draft = { name: '', category: '기타', region: '', address: '', phone: '', hours: '', website: '', map_url: '', summary: '', highlights: '', tips: '', tags: '', memo: '', sources: [], info_checked_at: null }
+const fromPlace = (p: Place): Draft => ({
+  id: p.id, name: p.name, category: p.category, region: p.region ?? '', address: p.address ?? '', phone: p.phone ?? '', hours: p.hours ?? '',
+  website: p.website ?? '', map_url: p.map_url ?? '', summary: p.summary ?? '', highlights: p.highlights.join('\n'), tips: p.tips ?? '',
+  tags: p.tags.join(', '), memo: p.memo ?? '', sources: p.sources ?? [], info_checked_at: p.info_checked_at,
+})
+/** AI 결과를 초안에 합치기. 카카오 등으로 확인된 주소·전화는 그대로 둠 */
+const merge = (d: Draft, x: PlaceDetail, keepConfirmed: boolean): Draft => ({
+  ...d,
+  name: d.name || x.name, category: x.category || d.category, region: x.region || d.region,
+  address: keepConfirmed && d.address ? d.address : x.address || d.address,
+  phone: keepConfirmed && d.phone ? d.phone : x.phone || d.phone,
+  hours: x.hours || d.hours, website: x.website || d.website, summary: x.summary || d.summary,
+  highlights: x.highlights.length ? x.highlights.join('\n') : d.highlights, tips: x.tips || d.tips,
+  tags: x.tags.length ? x.tags.join(', ') : d.tags, sources: x.sources.length ? x.sources : d.sources,
+  info_checked_at: new Date().toISOString(), grounded: x.grounded,
+})
+
+type AddStep =
+  | { step: 'query'; query: string; memo: string; error?: string }
+  | { step: 'searching'; query: string; memo: string }
+  | { step: 'pick'; query: string; memo: string; candidates: PlaceCandidate[]; grounded: boolean }
+  | { step: 'filling'; name: string }
+
+export default function Places() {
+  const family = useFamily()
+  const { rows, loading, reload } = useRows<Place>('places')
+  const trips = useRows<Trip>('trips', { order: 'start_date' })
+  const [tab, setTab] = useState<'want' | 'visited'>('want')
+  const [cat, setCat] = useState('전체')
+  const [text, setText] = useState('')
+  const [add, setAdd] = useState<AddStep | null>(null)
+  const [edit, setEdit] = useState<Draft | null>(null)
+  const [view, setView] = useState<Place | null>(null)
+  const [busy, setBusy] = useState('')
+  const [toCal, setToCal] = useState<{ date: string; time: string } | null>(null)
+  const [toTrip, setToTrip] = useState<{ trip_id: string; day: string } | null>(null)
+
+  const list = useMemo(() => {
+    const t = text.trim().toLowerCase()
+    return rows.filter((p) => p.status === tab && (cat === '전체' || p.category === cat) &&
+      (!t || [p.name, p.region, p.address, p.summary, p.memo, ...p.tags].some((v) => v?.toLowerCase().includes(t))))
+  }, [rows, tab, cat, text])
+  const cats = ['전체', ...PLACE_CATS.filter((c) => rows.some((p) => p.status === tab && p.category === c))]
+  const counts = { want: rows.filter((p) => p.status === 'want').length, visited: rows.filter((p) => p.status === 'visited').length }
+
+  // ── 추가: 찾기 → 이 장소가 맞나요? → 정보 채우기 → 확인·저장
+  const search = async (query: string, memo: string) => {
+    if (!query.trim()) return
+    setAdd({ step: 'searching', query, memo })
+    try {
+      const r = await searchPlaces(query.trim())
+      if (!r.candidates.length) return setAdd({ step: 'query', query, memo, error: '찾지 못했어요. 지역 이름을 붙여 보세요 (예: 강릉 툇마루).' })
+      setAdd({ step: 'pick', query, memo, candidates: r.candidates, grounded: r.grounded })
+    } catch (e) {
+      setAdd({ step: 'query', query, memo, error: (e as Error).message })
+    }
+  }
+  const confirm = async (c: PlaceCandidate | null, memo: string, query: string) => {
+    const base: Draft = c
+      ? { ...blank, name: c.name, category: c.category, region: c.region, address: c.address, phone: c.phone ?? '', map_url: c.map_url ?? '', summary: c.summary, memo }
+      : { ...blank, name: query.trim(), memo }
+    setAdd({ step: 'filling', name: base.name })
+    try {
+      const x = await placeDetail(base.name, base.address, memo || undefined)
+      setEdit(merge(base, x, !!c?.phone || !!c?.map_url))
+    } catch (e) {
+      alert(`자세한 정보를 채우지 못했어요: ${(e as Error).message}\n찾은 내용만 넣어 둘게요.`)
+      setEdit(base)
+    }
+    setAdd(null)
+  }
+  const refresh = async (p: Place) => {
+    setBusy('정보를 새로 찾는 중…')
+    try {
+      const x = await placeDetail(p.name, p.address ?? '')
+      setView(null); setEdit(merge(fromPlace(p), x, !!p.map_url))
+    } catch (e) { alert((e as Error).message) }
+    setBusy('')
+  }
+
+  const save = async () => {
+    if (!edit || !edit.name.trim()) return
+    const n = (s: string) => s.trim() || null
+    const row = {
+      family_id: family.id, name: edit.name.trim(), category: edit.category, region: n(edit.region), address: n(edit.address),
+      phone: n(edit.phone), hours: n(edit.hours), website: n(edit.website), map_url: n(edit.map_url), summary: n(edit.summary),
+      highlights: edit.highlights.split('\n').map((s) => s.replace(/^[-•·]\s*/, '').trim()).filter(Boolean),
+      tips: n(edit.tips), tags: edit.tags.split(/[,#]/).map((s) => s.trim()).filter(Boolean), memo: n(edit.memo),
+      sources: edit.sources, info_checked_at: edit.info_checked_at,
+    }
+    const { data, error } = edit.id
+      ? await supabase.from('places').update(row).eq('id', edit.id).select().single()
+      : await supabase.from('places').insert(row).select().single()
+    if (error) return alert(error.message)
+    setEdit(null); reload(); setView(data as Place)
+  }
+  const setStatus = async (p: Place, patch: Partial<Place>) => {
+    const { data, error } = await supabase.from('places').update(patch).eq('id', p.id).select().single()
+    if (error) return alert(error.message)
+    setView(data as Place); reload()
+  }
+  const remove = async (p: Place) => {
+    if (!window.confirm(`'${p.name}'을(를) 지울까요?`)) return
+    await supabase.from('places').delete().eq('id', p.id); setView(null); reload()
+  }
+  const addToCalendar = async (p: Place) => {
+    if (!toCal?.date) return
+    const { error } = await supabase.from('events').insert({
+      family_id: family.id, title: p.name, kind: 'plan', start_date: toCal.date, time: toCal.time || null,
+      location: [p.name, p.address].filter(Boolean).join(' · '), notes: p.summary,
+    })
+    if (error) return alert(error.message)
+    setToCal(null); alert('일정에 넣었어요.')
+  }
+  const addToTrip = async (p: Place) => {
+    if (!toTrip?.trip_id) return
+    const { error } = await supabase.from('trip_items').insert({
+      family_id: family.id, trip_id: toTrip.trip_id, kind: 'schedule', day: toTrip.day || null,
+      title: p.name, detail: [p.address, p.phone, p.hours].filter(Boolean).join('\n') || null,
+    })
+    if (error) return alert(error.message)
+    setToTrip(null); alert('여행 세부 일정에 넣었어요.')
+  }
+
+  return (
+    <div>
+      <PageHeader title="📍 갈만한 곳" action={<button onClick={() => setAdd({ step: 'query', query: '', memo: '' })}>+ 장소</button>} />
+      <div className="chips place-tabs">
+        <button className={`chip ${tab === 'want' ? 'on' : ''}`} onClick={() => { setTab('want'); setCat('전체') }}>가볼 곳 {counts.want}</button>
+        <button className={`chip ${tab === 'visited' ? 'on' : ''}`} onClick={() => { setTab('visited'); setCat('전체') }}>다녀온 곳 {counts.visited}</button>
+      </div>
+      {rows.length > 0 && (
+        <>
+          <input className="place-search" placeholder="이름·지역·태그로 찾기" value={text} onChange={(e) => setText(e.target.value)} />
+          {cats.length > 2 && <div className="chips place-cats">{cats.map((c) => <button key={c} className={`chip ${cat === c ? 'on' : ''}`} onClick={() => setCat(c)}>{c === '전체' ? c : `${CAT_ICON[c]} ${c}`}</button>)}</div>}
+        </>
+      )}
+      {!loading && !rows.length && <Empty>가 보고 싶은 식당, 카페, 아이랑 갈 곳, 여행지를 모아 두세요. 이름만 적으면 "이 장소가 맞나요?" 확인하고, 주소·전화·영업시간·핵심 정보는 자동으로 채워 드려요.</Empty>}
+      {rows.length > 0 && !list.length && <Empty>{tab === 'want' ? '조건에 맞는 가볼 곳이 없어요.' : '아직 다녀온 곳이 없어요. 가 본 곳은 "다녀왔어요"를 누르세요.'}</Empty>}
+      <div className="place-list">
+        {list.map((p) => (
+          <button key={p.id} className="place-card" onClick={() => setView(p)}>
+            <span className="place-icon">{CAT_ICON[p.category] ?? '📍'}</span>
+            <span className="place-text">
+              <b>{p.name}{p.rating ? <small className="place-stars"> {'★'.repeat(p.rating)}</small> : null}</b>
+              <small className="hint">{[p.region, p.category].filter(Boolean).join(' · ')}</small>
+              {p.summary && <small className="place-sum">{p.summary}</small>}
+              {p.tags.length > 0 && <span className="place-tags">{p.tags.slice(0, 4).map((t) => <i key={t}>#{t}</i>)}</span>}
+            </span>
+          </button>
+        ))}
+      </div>
+
+      {/* ── 추가 흐름 */}
+      {add && (add.step === 'query' || add.step === 'searching') && (
+        <Modal title="장소 추가" onClose={() => setAdd(null)}>
+          <Field label="어디인가요?">
+            <input autoFocus value={add.query} disabled={add.step === 'searching'} placeholder="예: 강릉 툇마루, 서울숲, 제주 아쿠아플라넷"
+              onChange={(e) => setAdd({ step: 'query', query: e.target.value, memo: add.memo })}
+              onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) search(add.query, add.memo) }} />
+          </Field>
+          <Field label="메모 (선택)">
+            <input value={add.memo} disabled={add.step === 'searching'} placeholder="예: 아이랑 주말에, 흑임자 라떼 꼭"
+              onChange={(e) => setAdd({ step: 'query', query: add.query, memo: e.target.value })} />
+          </Field>
+          {add.step === 'query' && add.error && <p className="place-err">{add.error}</p>}
+          <p className="hint">이름이나 핵심만 적으면 후보를 찾아 보여드려요. 맞는 곳을 고르면 주소·연락처·영업시간·핵심 정보를 채워요.</p>
+          <div className="actions">
+            {add.step === 'query' && add.error && <button className="secondary" onClick={() => confirm(null, add.memo, add.query)} disabled={!add.query.trim()}>그냥 이 이름으로</button>}
+            <button disabled={!add.query.trim() || add.step === 'searching'} onClick={() => search(add.query, add.memo)}>{add.step === 'searching' ? '찾는 중…' : '찾기'}</button>
+          </div>
+        </Modal>
+      )}
+      {add?.step === 'pick' && (
+        <Modal title="이 장소가 맞나요?" onClose={() => setAdd(null)}>
+          {!add.grounded && <p className="place-warn">검색 연결이 안 돼서 AI가 아는 정보로 찾았어요. 주소가 맞는지 꼭 봐 주세요.</p>}
+          <div className="place-cands">
+            {add.candidates.map((c, i) => (
+              <button key={i} className="place-cand" onClick={() => confirm(c, add.memo, add.query)}>
+                <span className="place-icon">{CAT_ICON[c.category] ?? '📍'}</span>
+                <span className="place-text">
+                  <b>{c.name}</b>
+                  {c.address && <small>{c.address}</small>}
+                  <small className="hint">{[c.summary, c.phone].filter(Boolean).join(' · ')}</small>
+                </span>
+                <span className="place-yes">맞아요</span>
+              </button>
+            ))}
+          </div>
+          <div className="actions">
+            <button className="secondary" onClick={() => setAdd({ step: 'query', query: add.query, memo: add.memo })}>다시 찾기</button>
+            <button className="secondary" onClick={() => confirm(null, add.memo, add.query)}>목록에 없어요, 이 이름으로</button>
+          </div>
+        </Modal>
+      )}
+      {add?.step === 'filling' && (
+        <Modal title="정보 채우는 중" onClose={() => {}}>
+          <p className="place-loading">🔎 <b>{add.name}</b>의 주소·연락처·영업시간·핵심 정보를 찾고 있어요…<br /><small className="hint">10~30초쯤 걸려요</small></p>
+        </Modal>
+      )}
+      {busy && <Modal title="잠깐만요" onClose={() => {}}><p className="place-loading">{busy}</p></Modal>}
+
+      {/* ── 확인·수정 */}
+      {edit && (
+        <Modal title={edit.id ? '장소 수정' : '내용 확인 후 저장'} onClose={() => setEdit(null)}>
+          {edit.grounded === false && <p className="place-warn">구글 검색 연결 없이 AI가 알고 있는 정보로 채웠어요. 전화·영업시간은 틀릴 수 있으니 확인해 주세요.</p>}
+          {!edit.id && edit.grounded !== false && edit.info_checked_at && <p className="hint">찾은 내용을 채웠어요. 틀린 곳은 고친 뒤 저장하세요.</p>}
+          <Field label="이름"><input value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} /></Field>
+          <Field label="종류"><div className="chips">{PLACE_CATS.map((c) => <button type="button" key={c} className={`chip ${edit.category === c ? 'on' : ''}`} onClick={() => setEdit({ ...edit, category: c })}>{CAT_ICON[c]} {c}</button>)}</div></Field>
+          <div className="row">
+            <Field label="지역"><input value={edit.region} placeholder="예: 강릉 초당동" onChange={(e) => setEdit({ ...edit, region: e.target.value })} /></Field>
+            <Field label="전화"><input value={edit.phone} inputMode="tel" onChange={(e) => setEdit({ ...edit, phone: e.target.value })} /></Field>
+          </div>
+          <Field label="주소"><input value={edit.address} onChange={(e) => setEdit({ ...edit, address: e.target.value })} /></Field>
+          <Field label="영업시간·휴무"><input value={edit.hours} onChange={(e) => setEdit({ ...edit, hours: e.target.value })} /></Field>
+          <Field label="소개"><textarea value={edit.summary} onChange={(e) => setEdit({ ...edit, summary: e.target.value })} /></Field>
+          <Field label="핵심 정보 (한 줄에 하나)"><textarea value={edit.highlights} placeholder="대표 메뉴·가격대, 볼거리·입장료 등" onChange={(e) => setEdit({ ...edit, highlights: e.target.value })} /></Field>
+          <Field label="알아둘 점"><textarea value={edit.tips} placeholder="주차, 예약, 웨이팅, 아이 동반 등" onChange={(e) => setEdit({ ...edit, tips: e.target.value })} /></Field>
+          <Field label="태그 (쉼표로 구분)"><input value={edit.tags} placeholder="아이랑, 주차가능" onChange={(e) => setEdit({ ...edit, tags: e.target.value })} /></Field>
+          <Field label="홈페이지·SNS"><input value={edit.website} inputMode="url" onChange={(e) => setEdit({ ...edit, website: e.target.value })} /></Field>
+          <Field label="우리 메모"><textarea value={edit.memo} onChange={(e) => setEdit({ ...edit, memo: e.target.value })} /></Field>
+          <div className="actions"><button disabled={!edit.name.trim()} onClick={save}>저장</button></div>
+        </Modal>
+      )}
+
+      {/* ── 자세히 보기 */}
+      {view && !edit && (
+        <Modal title={`${CAT_ICON[view.category] ?? '📍'} ${view.name}`} onClose={() => { setView(null); setToCal(null); setToTrip(null) }}>
+          <div className="place-view">
+            {view.summary && <p>{view.summary}</p>}
+            <dl>
+              {view.address && <><dt>주소</dt><dd>{view.address}</dd></>}
+              {view.phone && <><dt>전화</dt><dd><a href={`tel:${view.phone.replace(/[^0-9+]/g, '')}`}>{view.phone}</a></dd></>}
+              {view.hours && <><dt>영업</dt><dd>{view.hours}</dd></>}
+              {view.website && <><dt>홈페이지</dt><dd><a href={view.website} target="_blank" rel="noreferrer">{view.website.replace(/^https?:\/\//, '').slice(0, 40)}</a></dd></>}
+            </dl>
+            <div className="place-links">
+              <a className="chip" href={naverMap(view)} target="_blank" rel="noreferrer">네이버지도</a>
+              <a className="chip" href={kakaoMap(view)} target="_blank" rel="noreferrer">카카오맵</a>
+            </div>
+            {view.highlights.length > 0 && <><h3>핵심 정보</h3><ul>{view.highlights.map((h, i) => <li key={i}>{h}</li>)}</ul></>}
+            {view.tips && <><h3>알아둘 점</h3><p>{view.tips}</p></>}
+            {view.memo && <><h3>우리 메모</h3><p>{view.memo}</p></>}
+            {view.tags.length > 0 && <p className="place-tags">{view.tags.map((t) => <i key={t}>#{t}</i>)}</p>}
+            {view.status === 'visited' && (
+              <div className="place-rate">
+                <span>다녀옴{view.visited_on ? ` ${view.visited_on}` : ''}</span>
+                <span>{[1, 2, 3, 4, 5].map((n) => <button key={n} className="ghost" onClick={() => setStatus(view, { rating: n })}>{(view.rating ?? 0) >= n ? '★' : '☆'}</button>)}</span>
+              </div>
+            )}
+            {view.sources.length > 0 && <p className="hint place-src">출처: {view.sources.map((s, i) => <a key={i} href={s.url} target="_blank" rel="noreferrer">{s.title || '링크'}</a>)}</p>}
+            {view.info_checked_at && <p className="hint">정보 확인 {view.info_checked_at.slice(0, 10)} · 바뀌었을 수 있어요</p>}
+          </div>
+
+          {toCal && (
+            <div className="card-ask">
+              <b>일정에 넣기</b>
+              <div className="row">
+                <Field label="날짜"><input type="date" value={toCal.date} onChange={(e) => setToCal({ ...toCal, date: e.target.value })} /></Field>
+                <Field label="시간"><input type="time" value={toCal.time} onChange={(e) => setToCal({ ...toCal, time: e.target.value })} /></Field>
+              </div>
+              <div className="actions"><button className="ghost" onClick={() => setToCal(null)}>취소</button><button onClick={() => addToCalendar(view)}>넣기</button></div>
+            </div>
+          )}
+          {toTrip && (
+            <div className="card-ask">
+              <b>여행 세부 일정에 넣기</b>
+              {trips.rows.length ? (
+                <>
+                  <Field label="여행"><select value={toTrip.trip_id} onChange={(e) => setToTrip({ trip_id: e.target.value, day: trips.rows.find((t) => t.id === e.target.value)?.start_date ?? '' })}>
+                    {trips.rows.map((t) => <option key={t.id} value={t.id}>{t.title}{t.start_date ? ` (${t.start_date})` : ''}</option>)}
+                  </select></Field>
+                  <Field label="날짜"><input type="date" value={toTrip.day} onChange={(e) => setToTrip({ ...toTrip, day: e.target.value })} /></Field>
+                  <div className="actions"><button className="ghost" onClick={() => setToTrip(null)}>취소</button><button onClick={() => addToTrip(view)}>넣기</button></div>
+                </>
+              ) : <p className="hint">아직 여행이 없어요. 일정 탭에서 종류를 '여행'으로 만들어 주세요.</p>}
+            </div>
+          )}
+
+          <div className="place-actions">
+            {view.status === 'want'
+              ? <button onClick={() => setStatus(view, { status: 'visited', visited_on: today() })}>다녀왔어요</button>
+              : <button className="secondary" onClick={() => setStatus(view, { status: 'want', visited_on: null, rating: null })}>가볼 곳으로</button>}
+            <button className="secondary" onClick={() => { setToTrip(null); setToCal({ date: today(), time: '' }) }}>일정에 넣기</button>
+            <button className="secondary" onClick={() => { setToCal(null); const t = trips.rows[0]; setToTrip({ trip_id: t?.id ?? '', day: t?.start_date ?? '' }) }}>여행에 넣기</button>
+            <button className="secondary" onClick={() => refresh(view)}>정보 새로 찾기</button>
+            <button className="secondary" onClick={() => setEdit(fromPlace(view))}>수정</button>
+            <button className="danger" onClick={() => remove(view)}>삭제</button>
+          </div>
+        </Modal>
+      )}
+    </div>
+  )
+}
