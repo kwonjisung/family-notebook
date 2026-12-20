@@ -158,9 +158,17 @@ main { flex: 1; padding: 20px; max-width: 900px; margin: 0 auto; width: 100%; pa
 .ai-btn { margin-top: 8px; }
 .version { text-align: center; font-size: .72rem; color: var(--faint); padding: 24px 0 8px; user-select: none; cursor: default; }
 .version .dev { opacity: .35; margin-left: 4px; }
+/* PC: 왼쪽 메뉴 맨 아래에 버전, 본문 아래 표시는 숨김. 휴대폰: 반대 */
+.version-nav { margin-top: auto; padding: 12px 12px 4px; text-align: left; display: flex; flex-direction: column; gap: 2px; line-height: 1.4; }
+.version-nav .dev { margin-left: 0; opacity: .6; }
+@media (min-width: 721px) { .version-main { display: none; } }
+@media (max-width: 720px) { .version-nav { display: none !important; } }
 .history { list-style: none; padding: 0; margin: 0; }
 .history > li { padding: 10px 0; border-bottom: 1px solid var(--line); }
 .history ul { margin: 4px 0 0; padding-left: 18px; font-size: .92rem; }
+.whats-new-sub { margin: 4px 0 10px; }
+.whats-new { margin-bottom: 10px; }
+.whats-new > li:last-child { border-bottom: 0; }
 .mini-cal { padding: 10px 12px; }
 .mini-head { display: flex; justify-content: center; align-items: center; gap: 12px; margin-bottom: 4px; }
 .mini-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; text-align: center; }

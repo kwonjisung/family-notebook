@@ -20,6 +20,7 @@ import Ssok from './pages/Ssok'
 import Todos from './pages/Todos'
 import Ddays from './pages/Ddays'
 import VersionFooter from './components/VersionFooter'
+import WhatsNew from './components/WhatsNew'
 import { syncThemeFromAccount } from './lib/theme'
 
 /** 아래 탭은 5개로 고정. 새 가정 기능은 '우리집'(pages/House.tsx)에 추가 */
@@ -40,6 +41,7 @@ function Nav() {
       {NAV.map((n) => (
         <Link key={n.to} to={n.to} className={on(n.match) ? 'active' : ''}><span>{n.icon}</span><small>{n.label}</small></Link>
       ))}
+      <VersionFooter place="nav" />
     </nav>
   )
 }
@@ -80,6 +82,7 @@ function Shell() {
         </Routes>
         <VersionFooter />
       </main>
+      <WhatsNew />
     </div>
   )
 }
