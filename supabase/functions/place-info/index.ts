@@ -15,6 +15,15 @@ const json = (body: unknown, status = 200) =>
 const MODEL = 'gemini-3.6-flash'
 const ENDPOINT = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`
 const CATEGORIES = ['맛집', '카페', '놀거리', '여행지', '숙소', '쇼핑', '병원', '기타']
+// 세부 종류 (앱 src/lib/places.ts PLACE_KINDS와 같게)
+const KINDS: Record<string, string[]> = {
+  놀거리: ['과학관', '미술관·박물관', '실내 놀이·스포츠', '체험·공방', '테마파크·동물원', '공연·축제'],
+  여행지: ['바다·해변', '공원·산책', '전망·탈것', '산·계곡·숲', '거리·시장', '명소·유적'],
+  맛집: ['한식', '중식', '일식', '양식', '고기', '해산물', '분식·간식'],
+  카페: ['베이커리', '디저트', '뷰 카페', '키즈 카페'],
+  숙소: ['호텔·리조트', '펜션·풀빌라', '캠핑·글램핑'],
+}
+const KIND_GUIDE = Object.entries(KINDS).map(([c, ks]) => `${c}: ${ks.join('·')}`).join(' / ')
 
 const str = { type: 'string' }
 const SEARCH_SCHEMA = {
@@ -34,7 +43,7 @@ const SEARCH_SCHEMA = {
 const DETAIL_SCHEMA = {
   type: 'object',
   properties: {
-    name: str, category: { type: 'string', enum: CATEGORIES }, region: str, address: str, phone: str, hours: str, website: str,
+    name: str, category: { type: 'string', enum: CATEGORIES }, kind: str, region: str, address: str, phone: str, hours: str, website: str,
     summary: str, highlights: { type: 'array', items: str }, tips: str, tags: { type: 'array', items: str },
   },
   required: ['name', 'address'],
@@ -52,6 +61,7 @@ const SEARCH_SYSTEM = `한국 가족이 "나중에 갈만한 곳"을 저장하�
 const DETAIL_SYSTEM = `한국 가족이 "나중에 갈만한 곳"을 저장하도록 돕는 도우미입니다.
 주어진 장소 하나를 구글 검색으로 찾아, 방문 계획에 필요한 정보를 한국어로 짧게 정리합니다.
 - name: 정식 이름(지점명 포함), category: ${CATEGORIES.join('·')} 중 하나, region: 짧은 지역(예: 강릉 강문동)
+- kind: 세부 종류. 종류별로 이 중 가장 맞는 하나 (${KIND_GUIDE}). 목록에 맞는 게 없으면 4~6자 짧은 말로 (예: 수족관, 키즈풀)
 - address: 도로명 주소, phone: 대표 전화(여러 개면 하나), website: 공식 홈페이지나 공식 SNS 주소(없으면 빈 문자열)
 - hours: 영업/운영 시간과 휴무일, 브레이크타임을 한두 줄로 (예: "매일 10:00~21:00, 화요일 휴무")
 - summary: 어떤 곳인지 한두 문장
@@ -215,7 +225,7 @@ Deno.serve(async (req) => {
     let website = s(r.website)
     if (website && !/^https?:\/\//.test(website)) website = 'https://' + website
     return json({
-      name: s(r.name), category: cat(r.category), region: s(r.region), address: s(r.address), phone: s(r.phone),
+      name: s(r.name), category: cat(r.category), kind: s(r.kind), region: s(r.region), address: s(r.address), phone: s(r.phone),
       hours: s(r.hours), website, summary: s(r.summary), highlights: arr(r.highlights).slice(0, 8), tips: s(r.tips),
       tags: arr(r.tags).slice(0, 6), sources, grounded: useSearch,
     })
