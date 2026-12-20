@@ -22,7 +22,8 @@ export type CalItem = {
   event?: FamilyEvent; trip?: Trip; sub?: TripItem; time?: string | null
 }
 
-const SUB_ICON: Partial<Record<TripItem['kind'], string>> = { schedule: '📍', stay: '🏨', transport: '🚆' }
+// 숙소는 여행 기간과 겹쳐 중복되므로 달력에는 넣지 않음 (여행 상세에서만 표시)
+const SUB_ICON: Partial<Record<TripItem['kind'], string>> = { schedule: '📍', transport: '🚆' }
 
 const pad = (n: number) => String(n).padStart(2, '0')
 const ymd = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
@@ -58,7 +59,7 @@ export function useCalendarItems() {
       out.push({ key: `a${a.id}${d}`, date: d, title: annivTitle(a, d), icon: '💝', link: '/people' })
     for (const t of trips) if (t.start_date) for (const d of eachDay(t.start_date, t.end_date ?? t.start_date))
       if (d >= from && d <= to) out.push({ key: `t${t.id}${d}`, date: d, title: t.title, icon: '✈️', trip: t })
-    // 여행 안의 세부 일정(일정·숙소·교통)도 해당 날짜에 표시
+    // 여행 안의 세부 일정(일정·교통)도 해당 날짜에 표시
     for (const i of tripItems) if (i.day && i.day >= from && i.day <= to && SUB_ICON[i.kind])
       out.push({ key: `i${i.id}`, date: i.day, title: `${i.title}`, icon: SUB_ICON[i.kind]!, sub: i, time: i.time,
         link: `/trips/${i.trip_id}`, trip: trips.find((t) => t.id === i.trip_id) })
@@ -238,7 +239,7 @@ export default function CalendarPage() {
           </Field>
           <Field label="메모 (준비물, 연락처, 회비 등)"><textarea value={edit.notes ?? ''} onChange={(e) => setEdit({ ...edit, notes: e.target.value || null })} /></Field>
           {edit.kind === 'trip' && (
-            <p className="hint">저장하면 여행 목록에도 들어가고, 세부 계획(일정·숙소·교통·준비물·경비)은 여행 상세에서 채울 수 있어요. 세부 일정도 이 달력에 함께 표시됩니다.</p>
+            <p className="hint">저장하면 여행 목록에도 들어가고, 세부 계획(일정·숙소·교통·준비물·경비)은 여행 상세에서 채울 수 있어요. 세부 일정과 교통은 이 달력에도 표시됩니다(숙소는 여행 상세에서만).</p>
           )}
           <div className="actions">
             {edit.id && <button className="danger" onClick={() => remove(edit)}>삭제</button>}
