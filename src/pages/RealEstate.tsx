@@ -10,7 +10,7 @@ import { supabase } from '../lib/supabase'
 import { useFamily, useRows } from '../lib/app'
 import { fmt, today } from '../lib/dates'
 import { Empty, Field, Modal, PageHeader, clean } from '../components/ui'
-import RefImages, { RefThumbs, discardNew, purgeRemoved, removeImageFiles, type RefImage } from '../components/RefImages'
+import RefImages, { RefGallery, RefThumbs, discardNew, purgeRemoved, removeImageFiles, type RefImage } from '../components/RefImages'
 
 export type Property = {
   id: string; family_id: string; name: string; kind: string; usage: string; address: string | null
@@ -24,7 +24,7 @@ export type Lease = {
   counterparty: string | null; counterparty_phone: string | null; agent: string | null
   deposit: number | null; monthly_rent: number | null; contract_date: string | null; start_date: string | null; end_date: string | null
   move_in_reported: boolean; fixed_date: string | null; insured: boolean; insurance_end: string | null
-  renewal_used: boolean; ended: boolean; memo: string | null; images: RefImage[] | null
+  renewal_used: boolean; ended: boolean; memo: string | null; images: RefImage[] | null; event_id: string | null
 }
 
 const KINDS = ['아파트', '빌라', '오피스텔', '주택', '토지', '상가', '기타']
@@ -72,6 +72,8 @@ export default function RealEstate() {
   const [pEdit, setPEdit] = useState<PDraft | null>(null)
   const [lEdit, setLEdit] = useState<LDraft | null>(null)
   const [showEnded, setShowEnded] = useState(false)
+  // 카드를 누르면 먼저 조회 화면, '편집'을 눌러야 수정
+  const [view, setView] = useState<{ type: 'p' | 'l'; id: string } | null>(null)
   // 참고 이미지: 열 때 목록(before)과 지금 목록(now)
   const [imgs, setImgs] = useState<{ before: RefImage[]; now: RefImage[] }>({ before: [], now: [] })
   const startImgs = (list: RefImage[] | null | undefined) => setImgs({ before: list ?? [], now: list ?? [] })
@@ -117,15 +119,15 @@ export default function RealEstate() {
   }
   const removeProp = async () => {
     if (!pEdit?.id || !confirm('이 부동산을 지울까요?')) return
-    await supabase.from('properties').delete().eq('id', pEdit.id); removeImageFiles([...imgs.before, ...imgs.now.filter((n) => !imgs.before.some((b) => b.full === n.full))]); setPEdit(null); props.reload(); leases.reload()
+    await supabase.from('properties').delete().eq('id', pEdit.id); removeImageFiles([...imgs.before, ...imgs.now.filter((n) => !imgs.before.some((b) => b.full === n.full))]); setPEdit(null); setView(null); props.reload(); leases.reload()
   }
 
   // ---------- 계약 저장 ----------
-  const newLease = (role: 'tenant' | 'landlord' = 'tenant'): LDraft => ({ role, kind: '전세', property_id: '', address: '', counterparty: '', counterparty_phone: '', agent: '', deposit: '', monthly_rent: '', contract_date: '', start_date: today(), end_date: addMonths(today(), 24), move_in_reported: false, fixed_date: '', insured: false, insurance_end: '', renewal_used: false, ended: false, memo: '' })
+  const newLease = (role: 'tenant' | 'landlord' = 'tenant'): LDraft => ({ role, kind: '전세', property_id: '', address: '', counterparty: '', counterparty_phone: '', agent: '', deposit: '', monthly_rent: '', contract_date: '', start_date: today(), end_date: addMonths(today(), 24), move_in_reported: false, fixed_date: '', insured: false, insurance_end: '', renewal_used: false, ended: false, memo: '', on_calendar: true })
   const openLease = (l: Lease): LDraft => ({
     id: l.id, role: l.role, kind: l.kind, property_id: l.property_id ?? '', address: l.address ?? '', counterparty: l.counterparty ?? '', counterparty_phone: l.counterparty_phone ?? '',
     agent: l.agent ?? '', deposit: toMan(l.deposit), monthly_rent: toMan(l.monthly_rent), contract_date: l.contract_date ?? '', start_date: l.start_date ?? '', end_date: l.end_date ?? '',
-    move_in_reported: l.move_in_reported, fixed_date: l.fixed_date ?? '', insured: l.insured, insurance_end: l.insurance_end ?? '', renewal_used: l.renewal_used, ended: l.ended, memo: l.memo ?? '',
+    move_in_reported: l.move_in_reported, fixed_date: l.fixed_date ?? '', insured: l.insured, insurance_end: l.insurance_end ?? '', renewal_used: l.renewal_used, ended: l.ended, memo: l.memo ?? '', on_calendar: !!l.event_id, event_id: l.event_id ?? '',
   })
   const saveLease = async () => {
     const d = lEdit; if (!d) return
@@ -136,14 +138,30 @@ export default function RealEstate() {
       deposit: fromMan(s('deposit')), monthly_rent: fromMan(s('monthly_rent')),
       move_in_reported: !!d.move_in_reported, insured: !!d.insured, renewal_used: !!d.renewal_used, ended: !!d.ended, images: imgs.now,
     }
-    const { error } = d.id ? await supabase.from('leases').update(row).eq('id', d.id) : await supabase.from('leases').insert(row)
-    if (error) return alert(error.message)
+    const res = d.id ? await supabase.from('leases').update(row).eq('id', d.id).select('id').single() : await supabase.from('leases').insert(row).select('id').single()
+    if (res.error) return alert(res.error.message)
     purgeRemoved(imgs.before, imgs.now)
+    // 만료일 일정: 체크돼 있고 만기일이 있고 끝난 계약이 아니면 달력에 넣고(이미 있으면 고침), 아니면 지움
+    const eventId = s('event_id') || null
+    const place = s('address') || props.rows.find((p) => p.id === s('property_id'))?.name || (s('role') === 'tenant' ? '사는 집' : '세 준 집')
+    if (d.on_calendar && row.end_date && !row.ended) {
+      const ev = { family_id: family.id, title: `${s('kind')} 만료 · ${place}`, kind: 'plan', start_date: row.end_date, end_date: null, notes: `${s('role') === 'tenant' ? '우리가 세입자' : '우리가 집주인'} · 보증금 ${eok(row.deposit)}\n갱신·이사 의사 알릴 기간: ${fmt(addMonths(row.end_date, -6))} ~ ${fmt(addMonths(row.end_date, -2))}` }
+      const up = eventId ? await supabase.from('events').update(ev).eq('id', eventId).select('id') : null
+      if (!up?.data?.length) {
+        const ins = await supabase.from('events').insert(ev).select('id').single()
+        if (ins.error) alert('일정 추가 실패: ' + ins.error.message)
+        else await supabase.from('leases').update({ event_id: ins.data.id }).eq('id', res.data.id)
+      }
+    } else if (eventId) {
+      await supabase.from('events').delete().eq('id', eventId)
+      await supabase.from('leases').update({ event_id: null }).eq('id', res.data.id)
+    }
     setLEdit(null); leases.reload()
   }
   const removeLease = async () => {
-    if (!lEdit?.id || !confirm('이 계약을 지울까요?')) return
-    await supabase.from('leases').delete().eq('id', lEdit.id); removeImageFiles([...imgs.before, ...imgs.now.filter((n) => !imgs.before.some((b) => b.full === n.full))]); setLEdit(null); leases.reload()
+    if (!lEdit?.id || !confirm('이 계약을 지울까요? (달력의 만료일 일정도 함께 지워요)')) return
+    if (lEdit.event_id) await supabase.from('events').delete().eq('id', String(lEdit.event_id))
+    await supabase.from('leases').delete().eq('id', lEdit.id); removeImageFiles([...imgs.before, ...imgs.now.filter((n) => !imgs.before.some((b) => b.full === n.full))]); setLEdit(null); setView(null); leases.reload()
   }
 
   const leaseTitle = (l: Lease) => l.address || props.rows.find((p) => p.id === l.property_id)?.name || (l.role === 'tenant' ? '사는 집' : '세 준 집')
@@ -154,7 +172,7 @@ export default function RealEstate() {
     const gain = p.current_value != null && p.purchase_price != null ? p.current_value - p.purchase_price : null
     const myLeases = activeLeases.filter((l) => l.property_id === p.id && l.role === 'landlord')
     return (
-      <button key={p.id} className="card re-card" onClick={() => { startImgs(p.images); setPEdit(openProp(p)) }}>
+      <button key={p.id} className="card re-card" onClick={() => setView({ type: 'p', id: p.id })}>
         <div className="re-head">
           <b>{p.name}</b>
           <span className="badge">{p.kind} · {p.sold ? '매도' : p.usage}</span>
@@ -181,7 +199,7 @@ export default function RealEstate() {
       { ok: l.insured, label: '보증보험' },
     ] : []
     return (
-      <button key={l.id} className="card re-card" onClick={() => { startImgs(l.images); setLEdit(openLease(l)) }}>
+      <button key={l.id} className="card re-card" onClick={() => setView({ type: 'l', id: l.id })}>
         <div className="re-head">
           <b>{leaseTitle(l)}</b>
           <span className="badge">{l.role === 'tenant' ? '우리가 세입자' : '우리가 집주인'} · {l.kind}</span>
@@ -250,6 +268,58 @@ export default function RealEstate() {
         </>
       )}
 
+      {view && !P && !L && (() => {
+        if (view.type === 'p') {
+          const p = props.rows.find((x) => x.id === view.id)
+          if (!p) return null
+          const gain = p.current_value != null && p.purchase_price != null ? p.current_value - p.purchase_price : null
+          const tenants = leases.rows.filter((l) => l.property_id === p.id && !l.ended)
+          return (
+            <Modal title={p.name} onClose={() => setView(null)}>
+              <p className="hint" style={{ marginTop: 0 }}>{p.kind} · {p.sold ? '매도함' : p.usage}</p>
+              <dl className="re-dl">
+                <Info label="주소" value={p.address} />
+                <Info label="명의" value={p.owner_name && `${p.owner_name}${p.share ? ` (${p.share})` : ''}`} />
+                <Info label="전용면적" value={p.area_m2 && `${p.area_m2}㎡ (${m2py(p.area_m2)}평)`} />
+                <Info label="매수" value={(p.purchase_date || p.purchase_price != null) && [fmt(p.purchase_date), p.purchase_price != null && eok(p.purchase_price)].filter(Boolean).join(' · ')} />
+                <Info label="현재 시세" value={p.current_value != null && `${eok(p.current_value)}${p.value_date ? ` (${fmt(p.value_date)} 기준)` : ''}`} />
+                <Info label="매수 대비" value={gain != null && `${gain >= 0 ? '+' : ''}${eok(gain)}`} />
+                <Info label="대출" value={p.loan_amount != null && [eok(p.loan_amount), p.loan_bank, p.loan_rate != null && `금리 ${p.loan_rate}%`].filter(Boolean).join(' · ')} />
+                <Info label="월 상환" value={p.loan_monthly != null && eok(p.loan_monthly)} />
+                <Info label="대출 만기" value={p.loan_end && fmt(p.loan_end)} />
+                <Info label="세입자 계약" value={tenants.length > 0 && tenants.map((l) => `${l.kind} ${eok(l.deposit)}${l.end_date ? ` · ${fmt(l.end_date)} 만기` : ''}`).join(', ')} />
+                <Info label="메모" value={p.memo} />
+              </dl>
+              <RefGallery images={p.images ?? []} />
+              <div className="actions"><button onClick={() => { startImgs(p.images); setPEdit(openProp(p)) }}>편집</button></div>
+            </Modal>
+          )
+        }
+        const l = leases.rows.find((x) => x.id === view.id)
+        if (!l) return null
+        const t = leaseTiming(l)
+        return (
+          <Modal title={leaseTitle(l)} onClose={() => setView(null)}>
+            <p className="hint" style={{ marginTop: 0 }}>{l.role === 'tenant' ? '우리가 세입자' : '우리가 집주인'} · {l.kind}{l.ended ? ' · 끝난 계약' : ''}</p>
+            <dl className="re-dl">
+              <Info label="보증금" value={eok(l.deposit)} />
+              <Info label="월세" value={l.monthly_rent ? eok(l.monthly_rent) : null} />
+              <Info label="기간" value={(l.start_date || l.end_date) && `${fmt(l.start_date)} ~ ${fmt(l.end_date)}${t && !l.ended ? ` (${t.left >= 0 ? `D-${t.left}` : `D+${-t.left}`})` : ''}`} />
+              <Info label="갱신 알림 기간" value={t && !l.ended && `${fmt(t.from)} ~ ${fmt(t.to)} · ${t.note}`} />
+              <Info label="계약일" value={l.contract_date && fmt(l.contract_date)} />
+              <Info label={l.role === 'tenant' ? '집주인' : '세입자'} value={[l.counterparty, l.counterparty_phone].filter(Boolean).join(' · ')} />
+              <Info label="중개사무소" value={l.agent} />
+              {l.role === 'tenant' && <Info label="보증금 지키기" value={[`전입신고 ${l.move_in_reported ? '✓' : '안 함'}`, `확정일자 ${l.fixed_date ? fmt(l.fixed_date) : '없음'}`, `보증보험 ${l.insured ? (l.insurance_end ? `✓ ${fmt(l.insurance_end)}까지` : '✓') : '없음'}`].join(' · ')} />}
+              <Info label="갱신청구권" value={l.renewal_used ? '사용한 계약' : null} />
+              <Info label="달력" value={l.event_id ? '만료일이 일정에 있어요' : null} />
+              <Info label="메모" value={l.memo} />
+            </dl>
+            <RefGallery images={l.images ?? []} />
+            <div className="actions"><button onClick={() => { startImgs(l.images); setLEdit(openLease(l)) }}>편집</button></div>
+          </Modal>
+        )
+      })()}
+
       {P && (
         <Modal title={P.id ? '부동산 수정' : '새 부동산'} onClose={closeP}>
           <Field label="이름"><input value={String(P.name)} autoFocus placeholder="예: 우리집, ○○아파트 101동" onChange={(e) => pset('name', e.target.value)} /></Field>
@@ -315,6 +385,7 @@ export default function RealEstate() {
             <Field label="만기일"><input type="date" value={String(L.end_date)} onChange={(e) => lset('end_date', e.target.value)} /></Field>
           </div>
           {L.end_date && <p className="hint">갱신·이사 의사는 {fmt(addMonths(String(L.end_date), -6))} ~ {fmt(addMonths(String(L.end_date), -2))} 사이에 알리면 돼요.</p>}
+          <label className="check"><input type="checkbox" checked={!!L.on_calendar} onChange={(e) => lset('on_calendar', e.target.checked)} /> 만료일을 일정(달력)에 추가</label>
           <Field label="계약일"><input type="date" value={String(L.contract_date)} onChange={(e) => lset('contract_date', e.target.value)} /></Field>
           <div className="row">
             <Field label={L.role === 'tenant' ? '집주인' : '세입자'}><input value={String(L.counterparty)} onChange={(e) => lset('counterparty', e.target.value)} /></Field>
@@ -342,6 +413,12 @@ export default function RealEstate() {
       )}
     </div>
   )
+}
+
+/** 조회 화면 한 줄 (값이 없으면 숨김) */
+function Info({ label, value }: { label: string; value: string | number | false | null | undefined | 0 }) {
+  if (value === null || value === undefined || value === false || value === '' || value === 0) return null
+  return <><dt>{label}</dt><dd>{value}</dd></>
 }
 
 function Stat({ label, value, sub }: { label: string; value: string; sub?: string }) {
