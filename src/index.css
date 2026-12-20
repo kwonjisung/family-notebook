@@ -638,3 +638,9 @@ a.widget:hover { border-color: rgba(var(--tint), .28); }
 .rec-menu small { color: var(--muted); font-size: .78rem; }
 @keyframes rec-pop { from { opacity: 0; transform: translateY(8px); } }
 @media (prefers-reduced-motion: reduce) { .rec-menu { animation: none; } }
+
+/* 갈만한 곳: 놀거리·여행지를 가볼 곳/다녀온 곳과 같은 크기로, 그 아래 세부 종류 (dev 031) */
+.place-groups { margin-top: -2px; }
+.place-tabs .chip, .place-groups .chip { padding: 8px 14px; font-size: .95rem; font-weight: 700; }
+.place-kinds { margin: 0 0 12px; flex-wrap: nowrap; overflow-x: auto; padding-bottom: 2px; }
+.place-kinds .chip { white-space: nowrap; font-size: .82rem; padding: 4px 10px; }
