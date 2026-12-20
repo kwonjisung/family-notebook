@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useFamily, useRows } from '../lib/app'
@@ -133,6 +133,61 @@ export default function CalendarPage() {
   }
   const open = (it: CalItem) => { const d = draftOf(it); if (d) setEdit(d); else if (it.link) nav(it.link) }
 
+  // 달력에서 끌어서 여러 날 고르기 → 연속 일정 추가
+  // 마우스: 누른 채 끌기. 터치: 0.3초 길게 누른 뒤 끌기(그냥 밀면 화면 스크롤)
+  const calRef = useRef<HTMLDivElement>(null)
+  const [range, setRange] = useState<{ a: string; b: string } | null>(null)
+  const drag = useRef<{ id: number; a: string; b: string; active: boolean; timer?: number; x: number; y: number } | null>(null)
+  const skipClick = useRef(false)
+  const dayAt = (x: number, y: number) => (document.elementFromPoint(x, y)?.closest('[data-day]') as HTMLElement | null)?.dataset.day
+  const rangeLo = range ? (range.a < range.b ? range.a : range.b) : ''
+  const rangeHi = range ? (range.a < range.b ? range.b : range.a) : ''
+  const endDrag = () => { const d = drag.current; if (d?.timer) clearTimeout(d.timer); drag.current = null; setRange(null) }
+  const onDown = (e: React.PointerEvent, key: string) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return
+    const d = { id: e.pointerId, a: key, b: key, active: e.pointerType === 'mouse', x: e.clientX, y: e.clientY, timer: undefined as number | undefined }
+    if (!d.active) d.timer = window.setTimeout(() => {
+      if (drag.current !== d) return
+      d.active = true; setRange({ a: d.a, b: d.b }); navigator.vibrate?.(15)
+    }, 300)
+    drag.current = d
+  }
+  const onMove = (e: React.PointerEvent) => {
+    const d = drag.current
+    if (!d || d.id !== e.pointerId) return
+    if (!d.active) {
+      // 길게 누르기 전에 손가락이 움직이면 스크롤로 보고 취소
+      if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 8) endDrag()
+      return
+    }
+    const key = dayAt(e.clientX, e.clientY)
+    if (key && key !== d.b) { d.b = key; setRange({ a: d.a, b: key }) }
+  }
+  const onUp = (e: React.PointerEvent) => {
+    const d = drag.current
+    if (!d || d.id !== e.pointerId) return
+    const lo = d.a < d.b ? d.a : d.b; const hi = d.a < d.b ? d.b : d.a
+    const wasActive = d.active
+    endDrag()
+    if (wasActive && lo !== hi) {
+      skipClick.current = true; setTimeout(() => { skipClick.current = false }, 0)
+      setSelected(lo)
+      setEdit({ ...blank(lo), end_date: hi })
+    } else if (wasActive && e.pointerType !== 'mouse') {
+      // 터치로 길게 누르고 그대로 떼면 그 날 일정 추가
+      skipClick.current = true; setTimeout(() => { skipClick.current = false }, 0)
+      setSelected(lo); setEdit(blank(lo))
+    }
+  }
+  // 끄는 중에는 터치 스크롤을 막는다 (passive가 아닌 리스너가 필요해서 직접 붙임)
+  useEffect(() => {
+    const el = calRef.current
+    if (!el) return
+    const stop = (ev: TouchEvent) => { if (drag.current?.active) ev.preventDefault() }
+    el.addEventListener('touchmove', stop, { passive: false })
+    return () => el.removeEventListener('touchmove', stop)
+  }, [])
+
   const shift = (n: number) => setMonth(new Date(month.getFullYear(), month.getMonth() + n, 1))
 
   return (
@@ -145,15 +200,18 @@ export default function CalendarPage() {
         <button className="ghost" onClick={() => shift(1)}>▶</button>
         <button className="ghost" onClick={() => { const d = new Date(); setMonth(new Date(d.getFullYear(), d.getMonth(), 1)); setSelected(today()) }}>오늘</button>
       </div>
-      <div className="cal">
+      <div className={`cal ${range ? 'dragging' : ''}`} ref={calRef}
+        onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={endDrag} onContextMenu={(e) => e.preventDefault()}>
         {['일', '월', '화', '수', '목', '금', '토'].map((w) => <div key={w} className="cal-w">{w}</div>)}
         {days.map((d) => {
           const key = ymd(d)
           const list = byDay.get(key) ?? []
           return (
-            <button key={key} type="button"
-              className={`cal-d ${d.getMonth() !== month.getMonth() ? 'out' : ''} ${key === today() ? 'today' : ''} ${key === selected ? 'sel' : ''} ${d.getDay() === 0 ? 'sun' : ''}`}
-              onClick={() => setSelected(key)} onDoubleClick={() => setEdit(blank(key))}>
+            <button key={key} type="button" data-day={key}
+              className={`cal-d ${d.getMonth() !== month.getMonth() ? 'out' : ''} ${key === today() ? 'today' : ''} ${key === selected ? 'sel' : ''} ${d.getDay() === 0 ? 'sun' : ''} ${range && key >= rangeLo && key <= rangeHi ? 'rng' : ''}`}
+              onPointerDown={(e) => onDown(e, key)}
+              onClick={() => { if (skipClick.current) { skipClick.current = false; return } setSelected(key) }}
+              onDoubleClick={() => setEdit(blank(key))}>
               <span className="n">{d.getDate()}</span>
               <span className="cal-items">
                 {list.slice(0, 3).map((it) => <span key={it.key} className="cal-item">{it.icon}<em>{it.title}</em></span>)}
@@ -163,6 +221,7 @@ export default function CalendarPage() {
           )
         })}
       </div>
+      <p className="hint cal-tip">{range && rangeLo !== rangeHi ? `${fmt(rangeLo)} ~ ${fmt(rangeHi)} 선택 중` : '여러 날 일정: 달력에서 끌어서 고르기 (휴대폰은 길게 누른 뒤 끌기)'}</p>
 
       <section className="card">
         <div className="page-header"><h2>{fmt(selected)}</h2><button className="secondary" onClick={() => setEdit(blank(selected))}>+ 이 날 일정</button></div>
