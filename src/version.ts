@@ -1,12 +1,15 @@
 /**
- * 앱 버전과 개발 빌드 번호. 배포할 때마다 DEV_BUILD를 1 올리고 HISTORY 맨 위에 한 줄 추가합니다.
+ * 버전 규칙
+ * - 사람이 보는 버전은 1.0 → 1.1 → 1.2 … 처럼 배포마다 소수점 뒷자리가 1씩 올라갑니다.
+ * - 버전 번호는 HISTORY 순서로 자동 계산되니 손으로 적지 않습니다. 배포할 때는 HISTORY 맨 위에
+ *   { dev: 지금 맨 위 dev + 1, ... } 한 줄만 추가하세요. (dev 번호는 업데이트 팝업용 내부 번호)
+ * - dev 035까지는 시험판(0.x), dev 036부터 정식 1.x 입니다. 큰 개편 때는 MAJORS에 줄을 추가해 2.0으로.
  */
-export const APP_VERSION = '0.1.0'
 /** 프로젝트(개발) 번호. 버전과 상관없이 고정 */
 export const PROJECT_NO = '#009'
-export const DEV_BUILD = 35
 
 export const HISTORY: { dev: number; date: string; changes: string[] }[] = [
+  { dev: 36, date: '2026-12-20', changes: ['버전 번호를 1.0, 1.1, 1.2처럼 알기 쉽게 바꿨어요. 이번이 정식 1.0', '버전 기록에서 예전 업데이트는 0.1~0.33으로 차례대로 표시'] },
   { dev: 35, date: '2026-12-20', changes: ['부동산: 보유 부동산과 전세·월세 계약에 참고 이미지(계약서·등기부·집 사진 등)를 여러 장 올릴 수 있어요', '글씨가 읽히는 화질로 저장, 누르면 크게 보기, 목록 카드에 작은 미리보기'] },
   { dev: 34, date: '2026-12-20', changes: ['우리집 › 부동산: 가진 집·땅의 매수가·현재 시세·대출을 적으면 순자산과 매수 대비 차익을 계산', '전세·월세 계약: 우리가 사는 집(세입자)과 세 준 집(집주인) 모두. 보증금·월세·기간·집주인 연락처·중개사무소', '만기 D-day와 갱신·이사 의사를 알릴 기간(만기 6개월~2개월 전) 안내', '세입자 계약은 전입신고·확정일자·전세보증보험을 했는지 표시'] },
   { dev: 33, date: '2026-12-20', changes: ['홈 + 빠른 추가에 "D-day 추가": 누르면 바로 새 D-day 입력 창이 열림'] },
@@ -43,3 +46,21 @@ export const HISTORY: { dev: number; date: string; changes: string[] }[] = [
 ]
 
 export const devLabel = (n: number) => `dev ${String(n).padStart(3, '0')}`
+
+/** 큰 버전이 시작되는 dev 번호. [0번째: 1.0 시작] → 이 dev부터 1.0, 1.1 … */
+const MAJORS: { major: number; fromDev: number }[] = [
+  { major: 1, fromDev: 36 },
+]
+
+/** dev 번호 → 사람이 보는 버전 (예: '1.0', '0.12'). 같은 큰 버전 안에서 몇 번째 배포인지로 셉니다(빈 번호는 건너뜀). */
+export function versionOf(dev: number): string {
+  const m = [...MAJORS].sort((a, b) => b.fromDev - a.fromDev).find((x) => dev >= x.fromDev)
+  const major = m?.major ?? 0
+  const from = m?.fromDev ?? -Infinity
+  const until = MAJORS.filter((x) => x.fromDev > from).reduce((a, x) => Math.min(a, x.fromDev), Infinity)
+  const n = HISTORY.filter((h) => h.dev >= from && h.dev < until && h.dev < dev).length
+  return `${major}.${major === 0 ? n + 1 : n}`
+}
+
+export const DEV_BUILD = HISTORY[0].dev
+export const APP_VERSION = versionOf(DEV_BUILD)
