@@ -263,7 +263,50 @@ button.block { width: 100%; }
 .cat-fill { height: 100%; background: var(--blue); border-radius: 999px; }
 .cat-fill.over { background: #dc3c3d; }
 .cat-budget { position: absolute; top: -3px; width: 2px; height: 16px; background: var(--ink); }
-.day-group { margin-bottom: 6px; } .day-head { font-size: .8rem; margin-top: 8px; }
+/* 가계부: 요약 · 장부형 내역 · 달력 */
+.lg-sum { display: flex; flex-direction: column; gap: 10px; }
+.lg-sum-main { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.lg-sum-main > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.lg-sum-main b { font-size: 1.05rem; overflow-wrap: anywhere; white-space: normal; }
+.lg-sum-sub { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: .82rem; color: var(--muted); padding-top: 10px; border-top: 1px solid var(--line); }
+.lg-sum-sub b { color: var(--ink); font-weight: 600; margin-left: 2px; }
+.lg-budget { display: flex; flex-direction: column; gap: 6px; font-size: .85rem; }
+.lg-budget-head { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.lg-filter { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+.lg-filter .seg { margin: 0; flex-shrink: 0; }
+.lg-filter .seg button { padding: 5px 11px; font-size: .85rem; }
+.lg-filter select { flex: 1; min-width: 0; padding: .4em .6em; font-size: .85rem; }
+.lg-daychip { margin-bottom: 8px; font-size: .82rem; }
+.lg-book { display: flex; flex-direction: column; }
+.lg-row { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; gap: 10px; align-items: start; padding: 5px 2px; }
+.lg-row.first { border-top: 1px solid var(--line); padding-top: 10px; }
+.lg-row.tap { cursor: pointer; }
+.lg-row.tap:active { background: var(--surface-2); }
+.lg-row .r { text-align: right; }
+.lg-headrow { font-size: .75rem; color: var(--faint); padding-bottom: 6px; }
+.lg-date { display: flex; flex-direction: column; line-height: 1.15; }
+.lg-date b { font-size: 1.1rem; font-variant-numeric: tabular-nums; }
+.lg-date b small { font-size: .7rem; font-weight: 500; color: var(--muted); margin-left: 2px; }
+.lg-date b.sun, .lg-date b.sun small { color: var(--neg); } .lg-date b.sat, .lg-date b.sat small { color: var(--blue-text); }
+.lg-date > small { font-size: .7rem; color: var(--faint); margin-top: 2px; }
+.lg-what { display: flex; flex-direction: column; min-width: 0; }
+.lg-what b { font-weight: 600; font-size: .95rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lg-what small { font-size: .75rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lg-amt { font-weight: 600; font-size: .95rem; padding-top: 1px; }
+.lg-foot { border-top: 1px solid var(--glass-border); margin-top: 6px; padding-top: 10px; font-size: .85rem; color: var(--muted); }
+.lg-foot .r { display: flex; flex-direction: column; align-items: flex-end; }
+.lg-foot b { color: var(--ink); font-size: 1rem; }
+.lg-cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; }
+.lg-cal-w { text-align: center; font-size: .72rem; color: var(--faint); padding-bottom: 4px; }
+.lg-cal-w:first-child { color: var(--neg); } .lg-cal-w:nth-child(7) { color: var(--blue-text); }
+.lg-cal-d { background: var(--surface-2); color: var(--ink); border: 0; border-radius: 8px; padding: 4px 2px; min-height: 52px; display: flex; flex-direction: column; align-items: center; gap: 1px; font-weight: 500; }
+.lg-cal-d span { font-size: .8rem; }
+.lg-cal-d small { font-size: .66rem; font-variant-numeric: tabular-nums; color: var(--muted); }
+.lg-cal-d.blank, .lg-cal-d:disabled { background: none; border: 0; opacity: 1; color: var(--faint); }
+.lg-cal-d.today { outline: 1px solid var(--accent); }
+.lg-cal-note { margin: 10px 0 0; font-size: .8rem; }
+.lg-split { display: flex; flex-direction: column; gap: 14px; }
+.lg-split .list { margin: 0; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip { background: var(--surface-2); color: var(--ink); font-weight: 500; padding: .45em .8em; border-radius: 999px; }
 .chip.on { background: var(--accent-dark); color: var(--on-accent); }
