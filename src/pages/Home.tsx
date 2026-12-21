@@ -10,7 +10,7 @@ import { ItemList, useCalendarItems } from './Calendar'
 import MiniCalendar from '../components/MiniCalendar'
 import { useCarInfo } from './Car'
 import { dueBadge, type Todo } from './Todos'
-import { ddayLabel, type Dday } from './Ddays'
+import { ddayLabel, diffDays, type Dday } from './Ddays'
 
 const WEEK = '일월화수목금토'
 const dayDiff = (d: string, t: string) => Math.round((new Date(d + 'T00:00:00').getTime() - new Date(t + 'T00:00:00').getTime()) / 86400000)
@@ -28,7 +28,13 @@ export default function Home() {
   const to = new Date(Date.now() + 60 * 86400000).toISOString().slice(0, 10)
   const upcoming = itemsBetween(t, to).filter((i, idx, arr) => arr.findIndex((x) => x.title === i.title && x.icon === i.icon) === idx)
   const ddays = useRows<Dday>('ddays').rows
-  const pinned = ddays.find((d) => d.pinned)
+  // 홈 고정 D-day: 다가오는 날(가까운 순) → 지난 날(최근 순)
+  const pinnedAll = ddays.filter((d) => d.pinned).sort((a, b) => {
+    const da = diffDays(a.date), db = diffDays(b.date)
+    if ((da >= 0) !== (db >= 0)) return da >= 0 ? -1 : 1
+    return da >= 0 ? da - db : db - da
+  })
+  const pinned = pinnedAll.length === 1 ? pinnedAll[0] : null
   const dday = upcoming.find((u) => u.icon === '🎂' || u.icon === '💝') ?? upcoming.find((u) => u.trip && !u.sub)
 
   return (
@@ -74,7 +80,20 @@ export default function Home() {
         <LedgerWidget />
         <PhotoWidget />
 
-        {pinned ? (
+        {pinnedAll.length > 1 ? (
+          <Link to="/dday" className="widget w-wide w-ddays">
+            <span className="w-label">D-day</span>
+            <div className="w-dd-grid">
+              {pinnedAll.slice(0, 8).map((d) => (
+                <div key={d.id} className={`w-dd ${diffDays(d.date) === 0 ? 'today' : diffDays(d.date) < 0 ? 'past' : ''}`}>
+                  <span className="w-dd-title">{d.icon ?? '📌'} {d.title}</span>
+                  <b className="w-dd-num">{ddayLabel(d)}</b>
+                  <span className="w-dd-date">{fmt(d.date)}</span>
+                </div>
+              ))}
+            </div>
+          </Link>
+        ) : pinned ? (
           <Link to="/dday" className="widget w-dday">
             <span className="w-label">D-day</span>
             <div><b className="w-big accent">{ddayLabel(pinned)}</b><span className="w-title">{pinned.icon} {pinned.title}</span></div>

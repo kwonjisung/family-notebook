@@ -1,7 +1,7 @@
 /**
  * 우리집 › D-day (/dday): 날짜를 넣으면 다가오는 날은 D-N, 지난 날은 D+N으로 표시
  * - "그날을 1일로 세기": 태어난 날·사귄 날처럼 당일을 1일째로 (D+N 대신 "N일째")
- * - 홈 고정: 홈 D-day 위젯에 이 항목을 보여줌
+ * - 홈 고정: 홈 D-day 위젯에 보여줌 (여러 개 가능, 2개 이상이면 넓은 위젯에 나란히)
  */
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
@@ -13,7 +13,7 @@ import { Empty, Field, Modal, PageHeader } from '../components/ui'
 export type Dday = { id: string; family_id: string; title: string; date: string; icon: string | null; count_from_one: boolean; pinned: boolean }
 const ICONS = ['📌', '🎂', '💍', '💝', '👶', '🎓', '✈️', '🏠', '🚗', '🏥', '📚', '🎉']
 
-const diffDays = (d: string) => Math.round((new Date(d + 'T00:00:00').getTime() - new Date(today() + 'T00:00:00').getTime()) / 86400000)
+export const diffDays = (d: string) => Math.round((new Date(d + 'T00:00:00').getTime() - new Date(today() + 'T00:00:00').getTime()) / 86400000)
 
 /** 큰 글자 표시: D-12 / D-Day / D+30 (1일부터 세기면 "31일째") */
 export function ddayLabel(x: Pick<Dday, 'date' | 'count_from_one'>) {
@@ -47,9 +47,9 @@ export default function Ddays() {
   const { rows, loading, reload } = useRows<Dday>('ddays', { order: 'date', ascending: true })
   const [edit, setEdit] = useState<Draft | null>(null)
   const [params, setParams] = useSearchParams()
-  const blank = (): Draft => ({ title: '', date: today(), icon: '📌', count_from_one: false, pinned: !rows.length })
+  const blank = (): Draft => ({ title: '', date: today(), icon: '📌', count_from_one: false, pinned: rows.filter((r) => r.pinned).length < 4 })
 
-  // 홈 + 메뉴에서 /dday?new=1 로 오면 목록을 읽은 뒤 바로 새 D-day 입력 창 (첫 D-day면 홈 고정)
+  // 홈 + 메뉴에서 /dday?new=1 로 오면 목록을 읽은 뒤 바로 새 D-day 입력 창 (홈 고정이 4개 미만이면 기본으로 홈에 보이기)
   useEffect(() => {
     if (loading || params.get('new') !== '1') return
     setEdit(blank())
@@ -62,8 +62,6 @@ export default function Ddays() {
   const save = async () => {
     if (!edit || !edit.title.trim() || !edit.date) return
     const row = { family_id: family.id, title: edit.title.trim(), date: edit.date, icon: edit.icon, count_from_one: edit.count_from_one, pinned: edit.pinned }
-    // 홈 고정은 하나만
-    if (edit.pinned) await supabase.from('ddays').update({ pinned: false }).eq('family_id', family.id).neq('id', edit.id ?? '00000000-0000-0000-0000-000000000000')
     const { error } = edit.id ? await supabase.from('ddays').update(row).eq('id', edit.id) : await supabase.from('ddays').insert(row)
     if (error) return alert(error.message)
     setEdit(null); reload()
@@ -99,7 +97,7 @@ export default function Ddays() {
           {edit.date && <p className="dday-preview">{ddayLabel(edit)}</p>}
           <Field label="아이콘"><div className="chips">{ICONS.map((i) => <button type="button" key={i} className={`chip ${edit.icon === i ? 'on' : ''}`} onClick={() => setEdit({ ...edit, icon: i })}>{i}</button>)}</div></Field>
           <label className="check"><input type="checkbox" checked={edit.count_from_one} onChange={(e) => setEdit({ ...edit, count_from_one: e.target.checked })} /> 그날을 1일로 세기 (예: 태어난 날 → "100일째")</label>
-          <label className="check"><input type="checkbox" checked={edit.pinned} onChange={(e) => setEdit({ ...edit, pinned: e.target.checked })} /> 홈 D-day 위젯에 보이기</label>
+          <label className="check"><input type="checkbox" checked={edit.pinned} onChange={(e) => setEdit({ ...edit, pinned: e.target.checked })} /> 홈 D-day 위젯에 보이기 (여러 개 가능)</label>
           <div className="actions">
             {edit.id && <button className="danger" onClick={remove}>삭제</button>}
             <button disabled={!edit.title.trim() || !edit.date} onClick={save}>저장</button>
