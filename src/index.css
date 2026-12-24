@@ -685,3 +685,11 @@ small.re-warn { font-size: .88rem; }
 .re-dl { display: grid; grid-template-columns: max-content 1fr; gap: 8px 14px; margin: 8px 0 12px; }
 .re-dl dt { color: var(--muted); font-size: .88rem; }
 .re-dl dd { margin: 0; white-space: pre-wrap; word-break: break-word; }
+
+/* 계좌정보 */
+.acct-row { display: flex; align-items: center; gap: 8px; padding: 10px 4px; }
+.acct-row + .acct-row { border-top: 1px solid var(--line); }
+.acct-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; text-align: left; background: none; color: var(--ink); font-weight: 400; padding: 0; }
+.acct-row > .ghost { flex-shrink: 0; }
+.acct-no { font-variant-numeric: tabular-nums; word-break: break-all; user-select: text; -webkit-user-select: text; }
+.acct-toast { z-index: 1000; width: max-content; }

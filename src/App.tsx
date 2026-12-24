@@ -21,6 +21,7 @@ import Todos from './pages/Todos'
 import Ddays from './pages/Ddays'
 import Places from './pages/Places'
 import RealEstate from './pages/RealEstate'
+import Accounts from './pages/Accounts'
 import VersionFooter from './components/VersionFooter'
 import WhatsNew from './components/WhatsNew'
 import RecordMenu from './components/RecordMenu'
@@ -32,7 +33,7 @@ const NAV = [
   { to: '/calendar', label: '일정', icon: '📅', match: ['/calendar'] },
   { to: '/journal', label: '기록', icon: '📝', match: ['/journal', '/places', '/trips'] },
   { to: '/photos', label: '사진', icon: '📷', match: ['/photos', '/photobooks'] },
-  { to: '/house', label: '우리집', icon: '🏡', match: ['/house', '/people', '/car', '/ledger', '/settings', '/todo', '/dday'] },
+  { to: '/house', label: '우리집', icon: '🏡', match: ['/house', '/people', '/car', '/ledger', '/settings', '/todo', '/dday', '/realestate', '/accounts'] },
 ]
 
 function Nav() {
@@ -96,6 +97,7 @@ function Shell() {
           <Route path="/dday" element={<Ddays />} />
           <Route path="/places" element={<Places />} />
           <Route path="/realestate" element={<RealEstate />} />
+          <Route path="/accounts" element={<Accounts />} />
         </Routes>
         <VersionFooter />
       </main>
