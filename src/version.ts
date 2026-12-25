@@ -4,9 +4,10 @@
 export const APP_VERSION = '0.1.0'
 /** 프로젝트(개발) 번호. 버전과 상관없이 고정 */
 export const PROJECT_NO = '#009'
-export const DEV_BUILD = 40
+export const DEV_BUILD = 42
 
 export const HISTORY: { dev: number; date: string; changes: string[] }[] = [
+  { dev: 42, date: '2026-12-26', changes: ['가계부 결제수단에 누구 카드인지 같이 보여요. 예: "신한 딥드림 (나)". 내역 목록, 내역 입력의 결제수단 고르기, 결제수단별 지출에 나와요'] },
   { dev: 40, date: '2026-12-25', changes: ['설정을 우리집에서 꺼내 메인 메뉴로 옮겼어요. 휴대폰은 아래 탭 맨 오른쪽, PC는 왼쪽 메뉴에서 바로 열 수 있어요'] },
   { dev: 39, date: '2026-12-24', changes: ['우리집 › 계좌정보: 은행·계좌번호·예금주·쓰임을 적어 두고 "복사"를 눌러 바로 붙여 넣을 수 있어요', '가족 모두에게 보이니 비밀번호나 보안카드 번호는 적지 마세요'] },
   { dev: 38, date: '2026-12-21', changes: ['홈 D-day 위젯에 D-day를 여러 개 띄울 수 있어요. D-day 수정 화면에서 "홈 D-day 위젯에 보이기"를 여러 개 체크하세요', '2개 이상이면 넓은 위젯에 나란히 보여요 (다가오는 날이 먼저, 최대 8개)'] },
