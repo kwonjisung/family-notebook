@@ -13,7 +13,7 @@ const SECTIONS: { title: string; items: { to: string; icon: string; label: strin
   {
     title: '살림·관리',
     items: [
-      { to: '/todo', icon: '✅', label: '할일', desc: '집안 할일 체크, 담당·마감·반복, 장바구니 앱 연동' },
+      { to: '/todo', icon: '✅', label: '할일', desc: '집안 할일 체크, 청소·교체 주기 반복 관리' },
       { to: '/ledger', icon: '💰', label: '가계부', desc: '월별 수입·지출, 항목별 정리, 월 정산' },
       { to: '/accounts', icon: '🏦', label: '계좌정보', desc: '은행·계좌번호·예금주 적어 두고 바로 복사' },
       { to: '/realestate', icon: '🏢', label: '부동산', desc: '보유 부동산·시세·대출, 전세·월세 계약과 만기' },
