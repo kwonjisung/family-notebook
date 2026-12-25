@@ -6,6 +6,7 @@ import {
   DEFAULT_EXPENSE, DEFAULT_INCOME, DEFAULT_OWNERS, METHODS, CARD_TYPES, cardLabel, methodLabel, type ImportRow, type LedgerEntry, type LedgerKind,
   type LedgerMonth, type LedgerOption, type MonthSummary, man, monthEnd, matchCard, parseStatement, extractStatement, isDocFile, ruleCategory, shiftMonth, summarize, won,
 } from '../lib/ledger'
+import { DUP_LABEL, isDup, markDups, type DupReason, type Existing } from '../lib/ledgerDup'
 import { Empty, Field, Modal, PageHeader } from '../components/ui'
 
 type Draft = { id?: string; date: string; kind: LedgerKind; amount: string; category: string; owner: string; method: string; memo: string; fixed: boolean }
@@ -453,6 +454,23 @@ const sign = (d: number) => (d === 0 ? '0' : `${d > 0 ? '+' : '−'}${man(Math.a
 
 type CardAsk = { raw: string; n: number; pick: string; name: string; type: string; owner: string }
 const NEW_CARD = '__new__'
+type RowDraft = ImportRow & { file: number; category: string; keep: boolean; dup?: DupReason; rowOwner?: string }
+
+/** 겹침 표시를 다시 계산. 새로 겹치게 된 줄은 빼고 풀린 줄은 다시 넣음 (직접 바꾼 체크는 그대로) */
+const remark = (list: RowDraft[], existing: Existing[], cards: LedgerOption[]): RowDraft[] =>
+  markDups(list, existing, cards.map((c) => c.name)).map((r, i) => (isDup(r.dup) === isDup(list[i].dup) ? r : { ...r, keep: !isDup(r.dup) }))
+
+/** 기간 안의 저장된 내역 전부 (한 번에 1000건까지만 와서 나눠 읽음). 못 읽으면 중복을 알 수 없으니 멈춤 */
+async function loadExisting(familyId: string, dates: string[]): Promise<Existing[]> {
+  const sorted = [...dates].sort(), out: Existing[] = []
+  for (;;) {
+    const { data, error } = await supabase.from('ledger_entries').select('date,kind,amount,memo,method,source').eq('family_id', familyId)
+      .gte('date', sorted[0]).lte('date', sorted[sorted.length - 1]).order('id').range(out.length, out.length + 999)
+    if (error) throw new Error(`이미 있는 내역을 확인하지 못했어요. 잠시 후 다시 해주세요. (${error.message})`)
+    out.push(...(data as Existing[]))
+    if (data.length < 1000) return out
+  }
+}
 
 function ImportModal({ owners, expense, income, cards, defaultOwner, onCardsChanged, onClose, onDone }: {
   owners: string[]; expense: string[]; income: string[]; cards: LedgerOption[]; defaultOwner: string
@@ -460,9 +478,11 @@ function ImportModal({ owners, expense, income, cards, defaultOwner, onCardsChan
 }) {
   const family = useFamily()
   const [owner, setOwner] = useState(defaultOwner)
-  const [rows, setRows] = useState<(ImportRow & { category: string; keep: boolean; dup: boolean; rowOwner?: string })[] | null>(null)
+  const [rows, setRows] = useState<RowDraft[] | null>(null)
   const [asks, setAsks] = useState<CardAsk[]>([])
   const [knownCards, setKnownCards] = useState(cards)
+  const [existing, setExisting] = useState<Existing[]>([])
+  const [saving, setSaving] = useState(false)
 
   /** 카드 표시를 등록된 카드 이름·주인으로 바꿔 줌 */
   const applyCards = <T extends ImportRow & { rowOwner?: string }>(list: T[], cs: LedgerOption[]): T[] => list.map((r) => {
@@ -490,7 +510,7 @@ function ImportModal({ owners, expense, income, cards, defaultOwner, onCardsChan
       }
     }
     setKnownCards(cs); setAsks([]); onCardsChanged()
-    setRows((rs) => rs && applyCards(rs, cs))
+    setRows((rs) => rs && remark(applyCards(rs, cs), existing, cs))
   }
   const [info, setInfo] = useState('')
   const [busy, setBusy] = useState('')
@@ -542,31 +562,25 @@ function ImportModal({ owners, expense, income, cards, defaultOwner, onCardsChan
     await Promise.all([0, 1].map(async () => { while (queue.length) await queue.shift()!() }))
 
     try {
-      const parsed: ImportRow[] = [], aiCats: (string | null)[] = []
-      for (const p of picks) { const g = got.get(p.key); if (g) { parsed.push(...g.rows); aiCats.push(...g.cats) } }
+      const parsed: (ImportRow & { file: number })[] = [], aiCats: (string | null)[] = []
+      for (const [file, p] of picks.entries()) { const g = got.get(p.key); if (g) { parsed.push(...g.rows.map((x) => ({ ...x, file }))); aiCats.push(...g.cats) } }
       if (!parsed.length) throw new Error('읽을 수 있는 거래가 없어요.')
       setStage('이미 있는 내역 확인')
       const order = parsed.map((_, i) => i).sort((x, y) => parsed[x].date.localeCompare(parsed[y].date))
       const sortedRows = order.map((i) => parsed[i]), sortedCats = order.map((i) => aiCats[i])
-      const dates = sortedRows.map((r) => r.date)
-      const { data: have } = await supabase.from('ledger_entries').select('date,amount,memo').eq('family_id', family.id).gte('date', dates[0]).lte('date', dates[dates.length - 1])
-      const seen = new Set((have ?? []).map((h) => `${h.date}|${h.amount}|${h.memo ?? ''}`))
-      const inBatch = new Set<string>()
-      let list = sortedRows.map((r, i) => {
-        const key = `${r.date}|${r.amount}|${r.memo}`
-        // 이미 저장된 내역이거나, 올린 파일끼리 겹치는 내역(같은 영수증 두 번 등)은 체크 해제
-        const dup = seen.has(key) || inBatch.has(key)
-        inBatch.add(key)
+      const have = await loadExisting(family.id, sortedRows.map((r) => r.date))
+      setExisting(have)
+      let list: RowDraft[] = sortedRows.map((r, i) => {
         const cats = r.kind === 'expense' ? expense : income
-        return { ...r, category: sortedCats[i] ?? ruleCategory(r.memo, r.kind, cats) ?? cats[cats.length - 1] ?? '', keep: !dup, dup }
+        return { ...r, category: sortedCats[i] ?? ruleCategory(r.memo, r.kind, cats) ?? cats[cats.length - 1] ?? '', keep: true }
       })
-      list = applyCards(list, knownCards)
+      list = remark(applyCards(list, knownCards), have, knownCards)
       // 처음 보는 카드 표시는 한 번만 물어봄 (답은 카드에 기억)
       const unknown = new Map<string, number>()
       for (const r of list) if (r.card && !matchCard(r.card, knownCards)) unknown.set(r.card, (unknown.get(r.card) ?? 0) + 1)
       setAsks([...unknown].map(([raw, n]) => ({ raw, n, pick: '', name: '', type: '신용', owner: /가족/.test(raw) ? '' : owner })))
-      // 엑셀·CSV에서 온 줄만 AI로 항목 고르기 (PDF·사진은 이미 골라 옴)
-      const need = list.map((_, i) => (sortedCats[i] ? -1 : i)).filter((i) => i >= 0)
+      // 엑셀·CSV에서 온 줄만 AI로 항목 고르기 (PDF·사진은 이미 골라 옴, 겹치는 줄은 뺌)
+      const need = list.map((_, i) => (sortedCats[i] || isDup(list[i].dup) ? -1 : i)).filter((i) => i >= 0)
       if (need.length) {
         setStage(`AI가 항목 고르는 중 (${need.length}건)`)
         const { data, error } = await supabase.functions.invoke('categorize-ledger', {
@@ -581,8 +595,7 @@ function ImportModal({ owners, expense, income, cards, defaultOwner, onCardsChan
         } else setBusy('AI 분류를 못 해서 가맹점 이름으로 대략 나눴어요. 필요하면 고쳐주세요.')
       }
       setRows(list)
-      const dupN = list.filter((r) => r.dup).length
-      setInfo(`${list.length}건 읽음${dupN ? ` · 겹치는 ${dupN}건은 체크 해제` : ''}${skipped ? ` · 건너뜀 ${skipped}줄` : ''}. 날짜·금액을 확인하고 저장하세요.`)
+      setInfo(`${list.length}건 읽음${skipped ? ` · 건너뜀 ${skipped}줄` : ''}. 날짜·금액을 확인하고 저장하세요.`)
     } catch (e) {
       setInfo(e instanceof Error ? e.message : String(e))
     } finally { setRunning(false); setStage('') }
@@ -591,9 +604,21 @@ function ImportModal({ owners, expense, income, cards, defaultOwner, onCardsChan
   const pct = picks.length ? Math.round(((doneN + (stage && doneN === picks.length ? 0.5 : 0)) / (picks.length + 0.5)) * 100) : 0
 
   const save = async () => {
-    if (!rows) return
-    const pick = rows.filter((r) => r.keep)
-    if (!pick.length) return alert('저장할 내역이 없어요.')
+    if (!rows || saving) return
+    if (!rows.some((r) => r.keep)) return alert('저장할 내역이 없어요.')
+    setSaving(true)
+    try { await saveRows(rows) } catch (e) { alert(e instanceof Error ? e.message : String(e)) } finally { setSaving(false) }
+  }
+  const saveRows = async (rows: RowDraft[]) => {
+    // 확인하는 사이 다른 기기에서 같은 내역을 넣었을 수 있어 저장 직전에 한 번 더 봄
+    const have = await loadExisting(family.id, rows.map((r) => r.date))
+    const checked = remark(rows, have, knownCards)
+    const late = checked.filter((r, i) => rows[i].keep && !r.keep).length
+    if (late) {
+      setExisting(have); setRows(checked)
+      return alert(`그사이 저장된 내역과 겹치는 ${late}건을 뺐어요. 확인하고 다시 저장해 주세요.`)
+    }
+    const pick = checked.filter((r) => r.keep)
     const { error } = await supabase.from('ledger_entries').insert(pick.map((r) => ({
       family_id: family.id, date: r.date, kind: r.kind, amount: r.amount, category: r.category || null, owner: r.rowOwner || owner, method: r.method, memo: r.memo || null, source: 'import',
     })))
@@ -603,6 +628,8 @@ function ImportModal({ owners, expense, income, cards, defaultOwner, onCardsChan
   }
   const set = (i: number, p: Partial<NonNullable<typeof rows>[number]>) => setRows(rows!.map((r, j) => (j === i ? { ...r, ...p } : r)))
   const kept = rows?.filter((r) => r.keep) ?? []
+  const dupN = rows?.filter((r) => isDup(r.dup)).length ?? 0
+  const maybeN = rows?.filter((r) => r.dup === 'maybe').length ?? 0
 
   return (
     <Modal title="카드·은행 내역 가져오기" onClose={onClose}>
@@ -640,6 +667,8 @@ function ImportModal({ owners, expense, income, cards, defaultOwner, onCardsChan
         <button className="import-go" disabled={running} onClick={run}>{running ? '분석 중…' : `${picks.length}개 파일 가져오기·분석`}</button>
       )}
       {info && <p className="hint">{info}</p>}
+      {rows && dupN > 0 && <p className="hint">🔁 겹치는 {dupN}건은 자동으로 뺐어요. 실제로 두 번 쓴 거라면 체크하세요.</p>}
+      {rows && maybeN > 0 && <p className="hint">⚠️ {maybeN}건은 같은 날 같은 금액이 있지만 가게가 달라 보여서 넣었어요. 겹치면 체크를 푸세요.</p>}
       {busy && <p className="hint">{busy}</p>}
       {rows && asks.length > 0 && (
         <div className="card-ask">
@@ -678,7 +707,7 @@ function ImportModal({ owners, expense, income, cards, defaultOwner, onCardsChan
                   <tr key={i} className={r.keep ? '' : 'off'}>
                     <td><input type="checkbox" checked={r.keep} onChange={(e) => set(i, { keep: e.target.checked })} aria-label="가져오기" /></td>
                     <td>{r.date.slice(5)}</td>
-                    <td className="memo">{r.memo}{r.dup && <small className="hint"> (이미 있음)</small>}{(r.method || r.card) && <small className="hint card-tag"> {r.method && r.method !== '카드' && r.method !== '계좌' ? `💳 ${r.method}` : r.card ?? r.method}{r.rowOwner ? ` · ${r.rowOwner}` : ''}</small>}</td>
+                    <td className="memo">{r.memo}{r.dup && <small className="hint"> ({DUP_LABEL[r.dup]})</small>}{(r.method || r.card) && <small className="hint card-tag"> {r.method && r.method !== '카드' && r.method !== '계좌' ? `💳 ${r.method}` : r.card ?? r.method}{r.rowOwner ? ` · ${r.rowOwner}` : ''}</small>}</td>
                     <td><select value={r.category} onChange={(e) => set(i, { category: e.target.value })}>{(r.kind === 'expense' ? expense : income).map((c) => <option key={c}>{c}</option>)}</select></td>
                     <td className={r.kind === 'income' ? 'inc' : ''}>{r.kind === 'income' ? '+' : ''}{r.amount.toLocaleString('ko-KR')}</td>
                   </tr>
@@ -686,7 +715,7 @@ function ImportModal({ owners, expense, income, cards, defaultOwner, onCardsChan
               </tbody>
             </table>
           </div>
-          <button disabled={asks.length > 0} onClick={save}>{asks.length ? '위에서 카드를 먼저 알려주세요' : `${kept.length}건 저장`}</button>
+          <button disabled={asks.length > 0 || saving || !kept.length} onClick={save}>{asks.length ? '위에서 카드를 먼저 알려주세요' : saving ? '저장 중…' : kept.length ? `${kept.length}건 저장` : '새로 넣을 내역이 없어요'}</button>
         </>
       )}
     </Modal>
