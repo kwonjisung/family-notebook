@@ -27,13 +27,14 @@ import WhatsNew from './components/WhatsNew'
 import RecordMenu from './components/RecordMenu'
 import { syncThemeFromAccount } from './lib/theme'
 
-/** 아래 탭은 5개로 고정. 새 가정 기능은 '우리집'(pages/House.tsx)에 추가 */
+/** 메인 메뉴(휴대폰 아래 탭, PC 왼쪽 메뉴)는 이 6개로 고정. 새 가정 기능은 '우리집'(pages/House.tsx)에 추가 */
 const NAV = [
   { to: '/', label: '홈', icon: '🏠', match: ['/'] },
   { to: '/calendar', label: '일정', icon: '📅', match: ['/calendar'] },
   { to: '/journal', label: '기록', icon: '📝', match: ['/journal', '/places', '/trips'] },
   { to: '/photos', label: '사진', icon: '📷', match: ['/photos', '/photobooks'] },
-  { to: '/house', label: '우리집', icon: '🏡', match: ['/house', '/people', '/car', '/ledger', '/settings', '/todo', '/dday', '/realestate', '/accounts'] },
+  { to: '/house', label: '우리집', icon: '🏡', match: ['/house', '/people', '/car', '/ledger', '/todo', '/dday', '/realestate', '/accounts'] },
+  { to: '/settings', label: '설정', icon: '⚙️', match: ['/settings'] },
 ]
 
 function Nav() {
