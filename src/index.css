@@ -366,7 +366,7 @@ button.danger { background: rgba(var(--tint), .06); }
 @media (max-width: 720px) {
   .nav { left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); height: 66px; border-radius: 33px;
     border: 1px solid var(--glass-border); padding: 0 6px; align-items: center; }
-  .nav a { padding: 6px 8px; border-radius: 18px; min-width: 52px; }
+  .nav a { flex: 1; min-width: 0; padding: 6px 2px; border-radius: 18px; white-space: nowrap; }
   .nav a.active { background: none; color: var(--ink); }
   .nav a.active small { font-weight: 800; }
   main { padding-bottom: 110px; }
