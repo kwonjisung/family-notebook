@@ -10,6 +10,8 @@ import { ItemList, useCalendarItems } from './Calendar'
 import MiniCalendar from '../components/MiniCalendar'
 import { useCarInfo } from './Car'
 import { dueBadge, type Todo } from './Todos'
+import { routineStatus, useRoutines } from '../lib/routines'
+import { RoutineBar, RoutineUndo } from '../components/RoutineParts'
 import { ddayLabel, diffDays, type Dday } from './Ddays'
 
 const WEEK = '일월화수목금토'
@@ -111,6 +113,7 @@ export default function Home() {
           </Link>
         )}
 
+        <RoutineWidget />
         <TodoWidget />
         <RecentEntry />
       </div>
@@ -212,6 +215,31 @@ function RecentEntry() {
         {firstLine && <span className="w-sub ellipsis">{firstLine}</span>}
       </div>
     </Link>
+  )
+}
+
+/** 반복 관리: 급한 순서로 4개, 여기서 바로 "했어요" */
+function RoutineWidget() {
+  const { rows, markDone, undo, undoDone } = useRoutines()
+  if (!rows.length) return null
+  const over = rows.filter((r) => routineStatus(r).left < 0).length
+  return (
+    <section className="widget w-wide w-routine">
+      <Link to="/routine" className="w-label">🔁 반복 관리 {over ? <b>{over}개 지남</b> : null}</Link>
+      {rows.slice(0, 4).map((r) => {
+        const s = routineStatus(r)
+        return (
+          <div key={r.id} className="w-rt-row">
+            <Link to="/routine" className="w-rt-main">
+              <span className="rt-head"><span className="w-todo-t">{r.icon} {r.title}</span><small className={`w-rt-when ${s.cls}`}>{s.label}</small></span>
+              <RoutineBar r={r} />
+            </Link>
+            <button className="rt-done" aria-label={`${r.title} 했어요`} onClick={() => markDone(r)}>했어요</button>
+          </div>
+        )
+      })}
+      <RoutineUndo undo={undo} onUndo={undoDone} />
+    </section>
   )
 }
 
