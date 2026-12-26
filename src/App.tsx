@@ -18,6 +18,7 @@ import CarPage from './pages/Car'
 import LedgerPage from './pages/Ledger'
 import Ssok from './pages/Ssok'
 import Todos from './pages/Todos'
+import Routines from './pages/Routines'
 import Ddays from './pages/Ddays'
 import Places from './pages/Places'
 import RealEstate from './pages/RealEstate'
@@ -33,7 +34,7 @@ const NAV = [
   { to: '/calendar', label: '일정', icon: '📅', match: ['/calendar'] },
   { to: '/journal', label: '기록', icon: '📝', match: ['/journal', '/places', '/trips'] },
   { to: '/photos', label: '사진', icon: '📷', match: ['/photos', '/photobooks'] },
-  { to: '/house', label: '우리집', icon: '🏡', match: ['/house', '/people', '/car', '/ledger', '/todo', '/dday', '/realestate', '/accounts'] },
+  { to: '/house', label: '우리집', icon: '🏡', match: ['/house', '/people', '/car', '/ledger', '/todo', '/routine', '/dday', '/realestate', '/accounts'] },
   { to: '/settings', label: '설정', icon: '⚙️', match: ['/settings'] },
 ]
 
@@ -95,6 +96,7 @@ function Shell() {
           <Route path="/car" element={<CarPage />} />
           <Route path="/ledger" element={<LedgerPage />} />
           <Route path="/todo" element={<Todos />} />
+          <Route path="/routine" element={<Routines />} />
           <Route path="/dday" element={<Ddays />} />
           <Route path="/places" element={<Places />} />
           <Route path="/realestate" element={<RealEstate />} />

@@ -9,6 +9,7 @@ import { useApp, useFamily, useRows } from '../lib/app'
 import { today } from '../lib/dates'
 import type { Person } from '../lib/types'
 import { Field, Modal, PageHeader } from '../components/ui'
+import TodoTabs from '../components/TodoTabs'
 
 export type Repeat = 'none' | 'daily' | 'weekly' | 'monthly' | 'yearly'
 export type Todo = {
@@ -165,6 +166,7 @@ export default function Todos() {
 
   return (
     <div className="todos">
+      <TodoTabs />
       <PageHeader title="✅ 할일" action={<button className="ghost" onClick={() => setLinkOpen(true)}>{link ? '📱 앱 연결됨' : '📱 앱 연결'}</button>} />
 
       <div className="todo-add card">
