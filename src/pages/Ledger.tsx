@@ -3,7 +3,7 @@ import { supabase } from '../lib/supabase'
 import { useFamily } from '../lib/app'
 import { today } from '../lib/dates'
 import {
-  DEFAULT_EXPENSE, DEFAULT_INCOME, DEFAULT_OWNERS, METHODS, CARD_TYPES, cardLabel, type ImportRow, type LedgerEntry, type LedgerKind,
+  DEFAULT_EXPENSE, DEFAULT_INCOME, DEFAULT_OWNERS, METHODS, CARD_TYPES, cardLabel, methodLabel, type ImportRow, type LedgerEntry, type LedgerKind,
   type LedgerMonth, type LedgerOption, type MonthSummary, man, monthEnd, matchCard, parseStatement, extractStatement, isDocFile, ruleCategory, shiftMonth, summarize, won,
 } from '../lib/ledger'
 import { DUP_LABEL, isDup, markDups, type DupReason, type Existing } from '../lib/ledgerDup'
@@ -233,7 +233,7 @@ export default function LedgerPage() {
                     </span>
                     <span className="lg-what">
                       <b>{r.memo || r.category}</b>
-                      <small className="hint">{[r.category, r.owner, r.method, r.fixed ? '고정' : ''].filter(Boolean).join(' · ')}</small>
+                      <small className="hint">{[r.category, r.owner, r.method && methodLabel(r.method, o.cards), r.fixed ? '고정' : ''].filter(Boolean).join(' · ')}</small>
                     </span>
                     <span className={`num r lg-amt${r.kind === 'income' ? ' inc' : ''}`}>{r.kind === 'income' ? '+' : ''}{Number(r.amount).toLocaleString('ko-KR')}</span>
                   </div>
@@ -305,7 +305,7 @@ export default function LedgerPage() {
             </div>}
             {cardRows.length > 1 && <div>
               <h3 className="home-title">결제수단별 지출</h3>
-              <ul className="list card-sum">{cardRows.map(([m, v]) => <li key={m}><span>💳 {m}</span><span className="num">{won(v)}</span></li>)}</ul>
+              <ul className="list card-sum">{cardRows.map(([m, v]) => <li key={m}><span>💳 {methodLabel(m, o.cards)}</span><span className="num">{won(v)}</span></li>)}</ul>
             </div>}
           </div>
         )}
@@ -351,7 +351,7 @@ export default function LedgerPage() {
             <Field label="누구"><select value={edit.owner} onChange={(e) => setEdit({ ...edit, owner: e.target.value })}>{o.owners.map((x) => <option key={x.id}>{x.name}</option>)}</select></Field>
           </div>
           <div className="row">
-            <Field label="결제수단"><select value={edit.method} onChange={(e) => setEdit({ ...edit, method: e.target.value })}><option value="">-</option>{[...methodNames, ...(edit.method && !methodNames.includes(edit.method) ? [edit.method] : [])].map((m) => <option key={m}>{m}</option>)}</select></Field>
+            <Field label="결제수단"><select value={edit.method} onChange={(e) => setEdit({ ...edit, method: e.target.value })}><option value="">-</option>{[...methodNames, ...(edit.method && !methodNames.includes(edit.method) ? [edit.method] : [])].map((m) => <option key={m} value={m}>{methodLabel(m, o.cards)}</option>)}</select></Field>
             <label className="check"><input type="checkbox" checked={edit.fixed} onChange={(e) => setEdit({ ...edit, fixed: e.target.checked })} /> 매달 고정</label>
           </div>
           <div className="row">

@@ -13,6 +13,11 @@ export type LedgerOption = {
 export const CARD_TYPES = ['신용', '체크', '계좌']
 /** 카드 표시 이름: "신한 딥드림 (신용 ·1234)" */
 export const cardLabel = (c: LedgerOption) => `${c.name}${c.card_type || c.last4 ? ` (${[c.card_type, c.last4 && `·${c.last4}`].filter(Boolean).join(' ')})` : ''}`
+/** 내역에 적힌 결제수단에 카드 주인을 붙임: "신한 딥드림 (나)". 등록된 카드가 아니거나 주인이 없으면 이름 그대로 */
+export const methodLabel = (method: string, cards: LedgerOption[]) => {
+  const who = cards.find((c) => c.name === method)?.owner
+  return who ? `${method} (${who})` : method
+}
 export type LedgerMonth = {
   id: string; family_id: string; month: string; closed: boolean; rating: number | null
   good: string | null; bad: string | null; next_goal: string | null
